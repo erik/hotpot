@@ -17,6 +17,20 @@
     --radius-sm: 0.3rem;
     --radius: 0.5rem;
     --radius-lg: 0.8rem;
+
+    /* Height of mobile browser chrome overlapping the full-bleed map */
+    --toolbar-inset: 0px;
+}
+
+@supports (height: 100dvh) {
+    :root {
+        --toolbar-inset: calc(100vh - 100dvh);
+    }
+}
+
+.maplibregl-ctrl-bottom-left,
+.maplibregl-ctrl-bottom-right {
+    bottom: var(--toolbar-inset);
 }
 
 *,
@@ -55,6 +69,10 @@ body {
     max-height: 90%;
     background-color: var(--panel-bg);
     border-radius: 0.5rem;
+    box-shadow:
+        0 0 0 1px rgb(0 0 0 / 0.06),
+        0 1px 3px rgb(0 0 0 / 0.08),
+        0 6px 20px rgb(0 0 0 / 0.12);
     font-size: var(--text-md);
     padding: 0.5rem;
     margin: 1rem;
@@ -645,4 +663,42 @@ body {
         justify-content: space-between;
         gap: 0.75rem;
     }
+}
+
+.maplibregl-ctrl-group button {
+    color: #333;
+}
+
+.select-hint {
+    position: absolute;
+    left: 50%;
+    bottom: calc(1.5rem + var(--toolbar-inset));
+    transform: translateX(-50%);
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: max-content;
+    max-width: calc(100% - 2rem);
+    padding: 0.5rem 0.5rem 0.5rem 1rem;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.8);
+    color: #fff;
+    font-size: var(--text-sm);
+    pointer-events: auto;
+}
+
+.select-hint[hidden] {
+    display: none;
+}
+
+.select-hint button {
+    flex: none;
+    padding: 0.35rem 0.75rem;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.2);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
 }

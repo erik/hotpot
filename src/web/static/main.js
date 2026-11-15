@@ -299,9 +299,7 @@ class ExportButton {
     const { div, button } = createElement;
 
     // Too lazy to make a createElementNS implementation
-    const btn = button({
-      title: "Export image",
-    });
+    const btn = button({ title: "Export image" });
     btn.innerHTML = `
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" style="display: block; margin: auto">
           <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.3l1.5-2h5.4l1.5 2h2.3A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" />
@@ -313,30 +311,63 @@ class ExportButton {
       {
         class: "maplibregl-ctrl maplibregl-ctrl-group",
         contextmenu: (ev) => ev.preventDefault(),
-        click: () => this.onClick(map),
+        click: () => (this.cancel ? this.cancel() : this.onClick(map)),
       },
       btn,
     );
   }
 
   onClick(map) {
-    const canvasStyle = map.getCanvas().style;
-    const originalCursor = canvasStyle.cursor;
+    const canvas = map.getCanvas();
+    const container = map.getCanvasContainer();
+    const original = {
+      cursor: canvas.style.cursor,
+      touchAction: canvas.style.touchAction,
+    };
 
     map.dragPan.disable();
-    canvasStyle.cursor = "crosshair";
+    map.touchZoomRotate.disable();
+    canvas.style.cursor = "crosshair";
+    canvas.style.touchAction = "none";
 
-    map.once("mousedown", (e) => {
-      const start = e;
-      const geojson = {
-        type: "FeatureCollection",
-        features: [
-          {
-            type: "Feature",
-            geometry: { type: "Polygon", coordinates: [] },
-          },
-        ],
-      };
+    const { div, span, button } = createElement;
+    const hint = div({ class: "select-hint", role: "status" }, [
+      span({}, "Drag on the map to select an area to render"),
+      button({ type: "button", click: () => cleanup() }, "Cancel"),
+    ]);
+    map.getContainer().appendChild(hint);
+
+    const keydown = (ev) => {
+      if (ev.key === "Escape") cleanup();
+    };
+    document.addEventListener("keydown", keydown);
+
+    const toPoint = (ev) => {
+      const rect = container.getBoundingClientRect();
+      return new maplibregl.Point(
+        ev.clientX - rect.left,
+        ev.clientY - rect.top,
+      );
+    };
+
+    const geojson = {
+      type: "FeatureCollection",
+      features: [
+        { type: "Feature", geometry: { type: "Polygon", coordinates: [] } },
+      ],
+    };
+
+    let start = null;
+
+    const down = (ev) => {
+      if (start || (ev.pointerType === "mouse" && ev.button !== 0)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      container.setPointerCapture(ev.pointerId);
+
+      const point = toPoint(ev);
+      start = { pointerId: ev.pointerId, point, lngLat: map.unproject(point) };
+      hint.hidden = true;
 
       map.addSource("bbox", { type: "geojson", data: geojson }).addLayer({
         id: "bbox",
@@ -347,55 +378,94 @@ class ExportButton {
           "fill-color": "#00000099",
         },
       });
+    };
 
-      const move = (e) => {
-        const bounds = new maplibregl.LngLatBounds(start.lngLat, e.lngLat);
+    const move = (ev) => {
+      if (!start || ev.pointerId !== start.pointerId) return;
+      ev.preventDefault();
+      const bounds = new maplibregl.LngLatBounds(
+        start.lngLat,
+        map.unproject(toPoint(ev)),
+      );
+      geojson.features[0].geometry.coordinates = [
+        [
+          bounds.getNorthEast().toArray(),
+          bounds.getNorthWest().toArray(),
+          bounds.getSouthWest().toArray(),
+          bounds.getSouthEast().toArray(),
+          bounds.getNorthEast().toArray(),
+        ],
+      ];
+      map.getSource("bbox")?.setData(geojson);
+    };
 
-        geojson.features[0].geometry.coordinates = [
-          [
-            bounds.getNorthEast().toArray(),
-            bounds.getNorthWest().toArray(),
-            bounds.getSouthWest().toArray(),
-            bounds.getSouthEast().toArray(),
-            bounds.getNorthEast().toArray(),
-          ],
-        ];
-        map.getSource("bbox").setData(geojson);
-      };
+    const removeBox = () => {
+      if (map.getLayer("bbox")) map.removeLayer("bbox");
+      if (map.getSource("bbox")) map.removeSource("bbox");
+      geojson.features[0].geometry.coordinates = [];
+    };
 
-      map.on("mousemove", move).once("mouseup", (e) => {
-        const aspectRatio = Math.abs(
-          (start.point.y - e.point.y) / (e.point.x - start.point.x),
-        );
+    const cleanup = () => {
+      removeBox();
+      hint.remove();
+      document.removeEventListener("keydown", keydown);
+      this.cancel = null;
+      container.removeEventListener("pointerdown", down, true);
+      container.removeEventListener("pointermove", move, true);
+      container.removeEventListener("pointerup", up, true);
+      container.removeEventListener("pointercancel", cleanup, true);
+      map.dragPan.enable();
+      map.touchZoomRotate.enable();
+      canvas.style.cursor = original.cursor;
+      canvas.style.touchAction = original.touchAction;
+    };
 
-        // west, south, east, north
-        const bbox = [
-          Math.min(start.lngLat.lng, e.lngLat.lng),
-          Math.min(start.lngLat.lat, e.lngLat.lat),
-          Math.max(start.lngLat.lng, e.lngLat.lng),
-          Math.max(start.lngLat.lat, e.lngLat.lat),
-        ].join(",");
+    const up = (ev) => {
+      if (!start || ev.pointerId !== start.pointerId) return;
+      ev.preventDefault();
+      const endPoint = toPoint(ev);
+      const end = map.unproject(endPoint);
+      const dx = Math.abs(endPoint.x - start.point.x);
+      const dy = Math.abs(endPoint.y - start.point.y);
 
-        // Ensure the largest side doesn't exceed limits
-        const [width, height] =
-          aspectRatio <= 1
-            ? [2000, Math.round(aspectRatio * 2000)]
-            : [Math.round(2000 / aspectRatio), 2000];
+      if (dx < 5 || dy < 5) {
+        removeBox();
+        start = null;
+        hint.hidden = false;
+        return;
+      }
 
-        const qs = encodeQueryString({ bounds: bbox, width, height });
-        const renderUrl = `/render?${qs}&${this.options.$queryString}`;
-        window.open(renderUrl, "_blank");
+      cleanup();
 
-        // Reset map state
-        map
-          .removeLayer("bbox")
-          .removeSource("bbox")
-          .off("mousemove", move)
-          .dragPan.enable();
+      const aspectRatio = dy / dx;
 
-        canvasStyle.cursor = originalCursor;
-      });
-    });
+      // west, south, east, north
+      const bbox = [
+        Math.min(start.lngLat.lng, end.lng),
+        Math.min(start.lngLat.lat, end.lat),
+        Math.max(start.lngLat.lng, end.lng),
+        Math.max(start.lngLat.lat, end.lat),
+      ].join(",");
+
+      // Ensure the largest side doesn't exceed limits
+      const [width, height] =
+        aspectRatio <= 1
+          ? [2000, Math.round(aspectRatio * 2000)]
+          : [Math.round(2000 / aspectRatio), 2000];
+
+      const qs = encodeQueryString({ bounds: bbox, width, height });
+      const renderUrl = `/render?${qs}&${this.options.$queryString}`;
+      // Mobile browsers may block the popup since pointerup isn't always a user gesture
+      if (!window.open(renderUrl, "_blank")) {
+        window.location.assign(renderUrl);
+      }
+    };
+
+    container.addEventListener("pointerdown", down, true);
+    container.addEventListener("pointermove", move, true);
+    container.addEventListener("pointerup", up, true);
+    container.addEventListener("pointercancel", cleanup, true);
+    this.cancel = cleanup;
   }
 }
 
