@@ -207,6 +207,20 @@ async fn index(State(AppState { config, db, .. }): State<AppState>) -> impl Into
             "{}".to_string()
         });
 
+    let gradient_presets = serde_json::to_string(
+        &raster::PRESETS
+            .iter()
+            .map(|p| {
+                serde_json::json!({
+                    "name": p.name,
+                    "theme": p.theme,
+                    "stops": p.stops_string(),
+                })
+            })
+            .collect::<Vec<_>>(),
+    )
+    .expect("serializable");
+
     // Dynamically inject config
     let html = html.replace(
         "// $INJECT$",
@@ -216,8 +230,13 @@ async fn index(State(AppState { config, db, .. }): State<AppState>) -> impl Into
             globalThis.RENDER_ENABLED = {};
             globalThis.INSPECT_ENABLED = {};
             globalThis.ACTIVITY_PROPERTIES = {};
+            globalThis.GRADIENT_PRESETS = {};
         ",
-            config.routes.upload, config.routes.render, config.routes.inspect, properties,
+            config.routes.upload,
+            config.routes.render,
+            config.routes.inspect,
+            properties,
+            gradient_presets,
         )
         .as_str(),
     );

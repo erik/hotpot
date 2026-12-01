@@ -137,6 +137,7 @@ body {
 
 .settings {
     fieldset {
+        min-width: 0;
         border: none;
         margin: 1em 0 0;
     }
@@ -198,11 +199,6 @@ body {
         &.simple {
             grid-template-columns: 1fr 66%;
             gap: 0.5rem;
-        }
-
-        &.even {
-            grid-template-columns: 1fr 1fr;
-            justify-content: space-between;
         }
 
         .date-input {
@@ -701,4 +697,235 @@ body {
     color: inherit;
     font: inherit;
     cursor: pointer;
+}
+
+.gradient-editor {
+    --checker: repeating-conic-gradient(var(--border) 0 25%, var(--input-bg) 0 50%) 0 0 / 0.5rem 0.5rem;
+    --bar-height: 0.75rem;
+    --handle-size: 1.5rem;
+    --handle-border: 2px;
+    --pointer: 0.25rem;
+
+    position: relative;
+    grid-column: 2;
+
+    .__track {
+        position: relative;
+        height: calc(var(--bar-height) + var(--pointer) + var(--handle-size));
+        touch-action: none;
+    }
+
+    .__bar {
+        position: absolute;
+        inset: auto calc(var(--handle-size) / 2) 0;
+        height: var(--bar-height);
+        border-radius: calc(var(--bar-height) / 2);
+        overflow: hidden;
+        background: var(--gradient), var(--checker);
+        box-shadow: inset 0 0 0 1px var(--border);
+        cursor: copy;
+    }
+
+    .__handle {
+        position: absolute;
+        bottom: calc(var(--bar-height) + var(--pointer));
+        width: var(--handle-size);
+        height: var(--handle-size);
+        transform: translateX(-50%);
+        padding: 0;
+        border: var(--handle-border) solid var(--input-bg);
+        border-radius: var(--radius-sm);
+        background: var(--checker);
+        box-shadow: 0 0 0 1px var(--border);
+        cursor: grab;
+        outline: none;
+
+        &:active {
+            cursor: grabbing;
+        }
+
+        > span {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border-radius: calc(var(--radius-sm) - var(--handle-border));
+            background: var(--color);
+        }
+
+        &::after {
+            content: "";
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            border: var(--pointer) solid transparent;
+            border-top-color: var(--input-bg);
+            border-bottom-width: 0;
+        }
+
+        &.--selected {
+            box-shadow: 0 0 0 var(--handle-border) var(--accent);
+
+            &::after {
+                border-top-color: var(--accent);
+            }
+        }
+    }
+
+    .__panel {
+        --control-size: 2rem;
+
+        position: absolute;
+        top: calc(100% + 0.5rem);
+        left: 0;
+        right: 0;
+        z-index: 1;
+        display: grid;
+        gap: 0.5rem;
+        padding: 0.5rem;
+        background: var(--input-bg);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        font-size: var(--text-xs);
+        color: var(--text-muted);
+        animation: gradient-panel-in 180ms ease-out;
+
+        &[hidden] {
+            display: none;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            animation: none;
+        }
+
+        label {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .__row {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        input[type="color"] {
+            flex: none;
+            width: var(--control-size);
+            height: var(--control-size);
+            appearance: none;
+            padding: 0;
+            border-radius: var(--radius-sm);
+            overflow: hidden;
+            background: none;
+            cursor: pointer;
+
+            &::-webkit-color-swatch-wrapper {
+                padding: 0;
+            }
+
+            &::-webkit-color-swatch {
+                border: none;
+                border-radius: 0;
+            }
+
+            &::-moz-color-swatch {
+                border: none;
+                border-radius: 0;
+            }
+        }
+
+        .__value input {
+            width: calc(3ch + var(--control-size));
+            padding: 0.25rem;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .__alpha input {
+            flex: 1;
+            width: 0;
+            min-width: 0;
+            padding: 0;
+            border: none;
+            background: none;
+            accent-color: var(--accent);
+        }
+
+        .__remove {
+            display: grid;
+            place-items: center;
+            flex: none;
+            width: var(--control-size);
+            height: var(--control-size);
+            margin-left: auto;
+            padding: 0;
+            border: none;
+            border-radius: var(--radius-sm);
+            background: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            transition:
+                background-color 180ms,
+                color 180ms;
+
+            &:hover:not(:disabled) {
+                background: rgba(var(--error), 0.15);
+                color: rgb(var(--error));
+            }
+
+            &:disabled {
+                color: var(--border);
+                cursor: not-allowed;
+            }
+        }
+    }
+}
+
+@keyframes gradient-panel-in {
+    from {
+        opacity: 0;
+        transform: translateY(-0.25rem);
+    }
+}
+
+.gradient-label {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.icon-button {
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition:
+        background-color 180ms,
+        color 180ms;
+
+    &:hover {
+        background: rgba(107, 143, 255, 0.2);
+        color: var(--text-primary);
+    }
+
+    > svg {
+        grid-area: 1 / 1;
+    }
+
+    .__check,
+    &.--copied .__copy {
+        display: none;
+    }
+
+    &.--copied .__check {
+        display: block;
+        color: var(--accent);
+    }
 }

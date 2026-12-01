@@ -923,13 +923,6 @@ function gradientHelpContent() {
     </p>
 
     <p>
-      This can either be one of the built-in gradients or a semicolon separated
-      list of <code>threshold:color</code> stops. Pixels visited fewer than the
-      first threshold are transparent; pixels visited more than the last
-      threshold use the last color.
-    </p>
-
-    <p>
       Colors are given as one of <code>RGB</code>, <code>RRGGBB</code>, or
       <code>RRGGBBAA</code>. When an alpha value is not given, it's assumed to
       be fully opaque.
@@ -994,4 +987,255 @@ function basemapHelpContent() {
       with a different gradient.
     </p>
   </div>`;
+}
+
+const GRADIENT_MAX = 255;
+
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const toHex = (bytes) =>
+  bytes.map((c) => c.toString(16).padStart(2, "0")).join("");
+const fromHex = (hex) => hex.match(/../g).map((h) => parseInt(h, 16));
+
+function parseGradient(str) {
+  const stops = [];
+  for (const part of (str || "").split(";")) {
+    const match = /^(\d+):([0-9a-f]+)$/i.exec(part);
+    if (!match) return null;
+    let [_, value, hex] = match;
+
+    if (+value > GRADIENT_MAX) return null;
+    else if (hex.length === 3) hex = hex.replace(/./g, (ch) => ch + ch) + "ff";
+    else if (hex.length === 6) hex += "ff";
+    else if (hex.length !== 8) return null;
+
+    stops.push({ value: +value, color: fromHex(hex) });
+  }
+  return stops;
+}
+
+function formatGradient(stops) {
+  return stops
+    .map(({ value, color }) => {
+      const opaque = color[3] === 255;
+      return `${value}:${toHex(opaque ? color.slice(0, 3) : color)}`;
+    })
+    .join(";");
+}
+
+// Heatmap pixel counts are mostly small numbers, so use a log scale to exaggerate difference
+const gradientPos = (value) =>
+  Math.log(Math.max(value, 1)) / Math.log(GRADIENT_MAX);
+
+const rgbaCss = ([r, g, b, a]) =>
+  `rgb(${r} ${g} ${b} / ${(a / 255).toFixed(3)})`;
+
+class GradientEditor {
+  constructor(container, onChange) {
+    const { div, input, button, label } = createElement;
+
+    this.onChange = onChange;
+    this.stops = [];
+    this.activeStop = null;
+    this.commit = debounce(
+      () => this.onChange(formatGradient(this.stops)),
+      100,
+    );
+    this.bar = div({ class: "__bar" });
+    this.track = div(
+      {
+        class: "__track",
+        pointerdown: (ev) => this.onPointerDown(ev),
+        click: (ev) => {
+          const index = ev.target.closest(".__handle")?.dataset.index;
+          if (ev.detail === 0 && index) this.select(this.stops[index]);
+        },
+      },
+      this.bar,
+    );
+
+    this.colorInput = input({
+      type: "color",
+      input: () =>
+        this.updateSelected({
+          color: [
+            ...fromHex(this.colorInput.value.slice(1)),
+            this.activeStop.color[3],
+          ],
+        }),
+    });
+
+    // TODO: drop this slider for <input type="color" alpha> once browser
+    // support is there
+    this.opacityInput = input({
+      type: "range",
+      min: 0,
+      max: 255,
+      input: () =>
+        this.updateSelected({
+          color: [
+            ...this.activeStop.color.slice(0, 3),
+            +this.opacityInput.value,
+          ],
+        }),
+    });
+    this.valueInput = input({
+      type: "number",
+      min: 1,
+      max: GRADIENT_MAX,
+      change: () =>
+        this.updateSelected({
+          value: clamp(
+            Math.round(+this.valueInput.value) || 1,
+            1,
+            GRADIENT_MAX,
+          ),
+        }),
+    });
+    this.removeButton = button({
+      type: "button",
+      class: "__remove",
+      title: "Remove stop",
+      click: () => this.removeSelected(),
+    });
+    this.removeButton.innerHTML = `
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9a1.5 1.5 0 0 0 1.5 1.4h3.6a1.5 1.5 0 0 0 1.5-1.4L12 4M6.75 7v4.5M9.25 7v4.5" /></svg>`;
+
+    this.panel = div(
+      {
+        class: "__panel",
+        keydown: (ev) => ev.key === "Escape" && this.select(null),
+      },
+      [
+        div({ class: "__row" }, [
+          this.colorInput,
+          label({ class: "__value" }, [this.valueInput, "+ visits"]),
+          this.removeButton,
+        ]),
+        label({ class: "__alpha" }, ["Opacity", this.opacityInput]),
+      ],
+    );
+
+    container.classList.add("gradient-editor");
+    container.append(this.track, this.panel);
+
+    document.addEventListener("pointerdown", (ev) => {
+      if (this.activeStop && !container.contains(ev.target)) this.select(null);
+    });
+  }
+
+  setValue(str) {
+    const stops = parseGradient(str);
+    if (!stops || str === formatGradient(this.stops)) return;
+    this.stops = stops;
+    this.activeStop = null;
+    this.render();
+  }
+
+  onPointerDown(ev) {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+
+    const rect = this.bar.getBoundingClientRect();
+    const valueAt = (x) =>
+      Math.round(GRADIENT_MAX ** clamp((x - rect.left) / rect.width, 0, 1));
+
+    let stop = this.stops[ev.target.closest(".__handle")?.dataset.index];
+    let changed = false;
+
+    // Add new stop if user clicked on the gradient bar
+    if (!stop) {
+      if (!this.stops.length || !this.bar.contains(ev.target)) return;
+      const value = valueAt(ev.clientX);
+      const nearest =
+        this.stops.findLast((s) => s.value <= value) ?? this.stops[0];
+      stop = { value, color: [...nearest.color] };
+      this.stops.push(stop);
+      this.render();
+      changed = true;
+    }
+
+    this.track.setPointerCapture(ev.pointerId);
+    const startX = ev.clientX;
+    let dragging = false;
+
+    const onMove = (ev) => {
+      dragging ||= Math.abs(ev.clientX - startX) > 3;
+      if (!dragging) return;
+      stop.value = valueAt(ev.clientX);
+      changed = true;
+      this.render();
+    };
+    const drag = new AbortController();
+    const onUp = (ev) => {
+      drag.abort();
+      if (!dragging && ev.type === "pointerup") {
+        this.select(stop === this.activeStop ? null : stop);
+      }
+      if (changed) this.commit();
+    };
+    const opts = { signal: drag.signal };
+    this.track.addEventListener("pointermove", onMove, opts);
+    this.track.addEventListener("pointerup", onUp, opts);
+    this.track.addEventListener("pointercancel", onUp, opts);
+  }
+
+  select(stop) {
+    if (document.activeElement === this.valueInput) this.valueInput.blur();
+    this.activeStop = stop;
+    this.render();
+  }
+
+  updateSelected({ color, value }) {
+    if (color) this.activeStop.color = color;
+    if (value) this.activeStop.value = value;
+    this.render();
+    this.commit();
+  }
+
+  removeSelected() {
+    this.stops = this.stops.filter((s) => s !== this.activeStop);
+    this.select(null);
+    this.commit();
+  }
+
+  render() {
+    this.stops.sort((a, b) => a.value - b.value);
+    const pos = (value) => `${gradientPos(value) * 100}%`;
+    const colorStops = this.stops.map(
+      (s) => `${rgbaCss(s.color)} ${pos(s.value)}`,
+    );
+    this.bar.style.setProperty(
+      "--gradient",
+      `linear-gradient(to right, transparent ${pos(this.stops[0].value)}, ${colorStops.join(", ")})`,
+    );
+
+    if (this.handles?.length !== this.stops.length) {
+      this.handles = this.stops.map(() =>
+        createElement.button(
+          { type: "button", class: "__handle" },
+          createElement.span({}),
+        ),
+      );
+      this.track.replaceChildren(this.bar, ...this.handles);
+    }
+
+    this.stops.forEach((stop, i) => {
+      const el = this.handles[i];
+      el.dataset.index = i;
+      el.title = `${stop.value}+ visits`;
+      el.style.left = `calc(var(--handle-size) / 2 + ${gradientPos(stop.value)} * (100% - var(--handle-size)))`;
+      el.style.setProperty("--color", rgbaCss(stop.color));
+      el.classList.toggle("--selected", stop === this.activeStop);
+    });
+
+    const stop = this.activeStop;
+    this.panel.hidden = !stop;
+    if (stop) {
+      this.colorInput.value = `#${toHex(stop.color.slice(0, 3))}`;
+      this.opacityInput.value = stop.color[3];
+      if (document.activeElement !== this.valueInput)
+        this.valueInput.value = stop.value;
+      this.removeButton.disabled = this.stops.length <= 1;
+    }
+  }
 }

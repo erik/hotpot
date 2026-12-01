@@ -2,7 +2,7 @@ TODO
 
 More web endpoints
   - Vector tiles
-  - UI for filter + gradient creation
+  - UI for filter
 
 Customization
   - Vary gradient stops based on zoom level / max number of points in tile

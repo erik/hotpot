@@ -11,16 +11,25 @@ use serde::{Deserialize, Deserializer};
 use crate::db::{ActivityFilter, Config, Database, decode_line};
 use crate::tile::{Tile, TileActivityMask, TileBounds, WebMercatorViewport};
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PresetTheme {
+    Dark,
+    Light,
+}
+
 pub struct GradientPreset {
     pub name: &'static str,
+    pub theme: PresetTheme,
     pub stops: &'static [(u8, [u8; 4])],
     pub gradient: LinearGradient,
 }
 
 impl GradientPreset {
-    const fn new(name: &'static str, stops: &'static [(u8, [u8; 4])]) -> Self {
+    const fn new(name: &'static str, theme: PresetTheme, stops: &'static [(u8, [u8; 4])]) -> Self {
         GradientPreset {
             name,
+            theme,
             stops,
             gradient: LinearGradient::from_stops(stops),
         }
@@ -40,6 +49,7 @@ impl GradientPreset {
 
 pub static ORANGE: GradientPreset = GradientPreset::new(
     "orange",
+    PresetTheme::Dark,
     &[
         (1, [0xfc, 0x4a, 0x1a, 0xff]),
         (10, [0xf7, 0xb7, 0x33, 0xff]),
@@ -49,6 +59,7 @@ pub static ORANGE: GradientPreset = GradientPreset::new(
 
 pub static PINKISH: GradientPreset = GradientPreset::new(
     "pinkish",
+    PresetTheme::Dark,
     &[
         (1, [0xff, 0xb1, 0xff, 0x7f]),
         (10, [0xff, 0xb1, 0xff, 0xff]),
@@ -58,6 +69,7 @@ pub static PINKISH: GradientPreset = GradientPreset::new(
 
 pub static BLUE_RED: GradientPreset = GradientPreset::new(
     "blue-red",
+    PresetTheme::Dark,
     &[
         (1, [0x3f, 0x5e, 0xfb, 0xff]),
         (10, [0xfc, 0x46, 0x6b, 0xff]),
@@ -67,6 +79,7 @@ pub static BLUE_RED: GradientPreset = GradientPreset::new(
 
 pub static RED: GradientPreset = GradientPreset::new(
     "red",
+    PresetTheme::Dark,
     &[
         (1, [0xb2, 0x0a, 0x2c, 0xff]),
         (10, [0xff, 0xfb, 0xd5, 0xff]),
@@ -77,6 +90,7 @@ pub static RED: GradientPreset = GradientPreset::new(
 // Presets from here on derive from the Tailwind CSS color palette.
 pub static GLACIER: GradientPreset = GradientPreset::new(
     "glacier",
+    PresetTheme::Dark,
     &[
         (1, [0x1e, 0x40, 0xaf, 0xff]),
         (6, [0x38, 0xbd, 0xf8, 0xff]),
@@ -87,6 +101,7 @@ pub static GLACIER: GradientPreset = GradientPreset::new(
 
 pub static EMBER: GradientPreset = GradientPreset::new(
     "ember",
+    PresetTheme::Dark,
     &[
         (1, [0x7c, 0x1d, 0x6f, 0xff]),
         (6, [0xdb, 0x27, 0x77, 0xff]),
@@ -97,6 +112,7 @@ pub static EMBER: GradientPreset = GradientPreset::new(
 
 pub static INK: GradientPreset = GradientPreset::new(
     "ink",
+    PresetTheme::Light,
     &[
         (1, [0x3b, 0x82, 0xf6, 0xff]),
         (8, [0x1d, 0x4e, 0xd8, 0xff]),
@@ -106,6 +122,7 @@ pub static INK: GradientPreset = GradientPreset::new(
 
 pub static BERRY: GradientPreset = GradientPreset::new(
     "berry",
+    PresetTheme::Light,
     &[
         (1, [0xf4, 0x72, 0xb6, 0xff]),
         (6, [0xdb, 0x27, 0x77, 0xff]),
@@ -116,6 +133,7 @@ pub static BERRY: GradientPreset = GradientPreset::new(
 
 pub static RUST: GradientPreset = GradientPreset::new(
     "rust",
+    PresetTheme::Light,
     &[
         (1, [0xfb, 0x92, 0x3c, 0xff]),
         (6, [0xea, 0x58, 0x0c, 0xff]),
@@ -126,6 +144,7 @@ pub static RUST: GradientPreset = GradientPreset::new(
 
 pub static GRAPHITE: GradientPreset = GradientPreset::new(
     "graphite",
+    PresetTheme::Light,
     &[
         (1, [0x64, 0x74, 0x8b, 0xff]),
         (8, [0x33, 0x41, 0x55, 0xff]),

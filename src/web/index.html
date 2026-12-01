@@ -18,6 +18,7 @@
       // globalThis.RENDER_ENABLED = {};
       // globalThis.INSPECT_ENABLED = {};
       // globalThis.ACTIVITY_PROPERTIES = {};
+      // globalThis.GRADIENT_PRESETS = [];
       // $INJECT$
     </script>
 </head>
@@ -60,42 +61,35 @@
 
                 <fieldset>
                     <div class="form-row simple">
-                        <label for="color">Theme</label>
-                        <select key="color" name="color">
-                            <optgroup label="Dark maps">
-                                <option value="orange" selected>Orange</option>
-                                <option value="pinkish">Pinkish</option>
-                                <option value="blue-red">Blue/Red</option>
-                                <option value="red">Red</option>
-                                <option value="glacier">Glacier</option>
-                                <option value="ember">Ember</option>
-                            </optgroup>
-                            <optgroup label="Light maps">
-                                <option value="ink">Ink</option>
-                                <option value="berry">Berry</option>
-                                <option value="rust">Rust</option>
-                                <option value="graphite">Graphite</option>
-                            </optgroup>
-                            <option value="custom">Custom</option>
+                        <div class="gradient-label">
+                            <label for="preset-select">Gradient</label>
+                            <button type="button" class="icon-button" id="copy-gradient"
+                                title="Copy gradient" aria-label="Copy gradient">
+                                <svg class="__copy" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" /></svg>
+                                <svg class="__check" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7" /></svg>
+                            </button>
+                        </div>
+                        <select id="preset-select">
+                            <option value="custom" disabled hidden>Custom</option>
                         </select>
-                    </div>
-
-                    <div class="form-row simple" id="gradient-input" style="display: none">
-                        <label for="gradient">Gradient</label>
-                        <input key="gradient" name="gradient" x-debounce placeholder="1:400;10:fff" />
+                        <div id="gradient-editor"></div>
                     </div>
 
                     <div class="form-row simple">
                         <label for="basemap">Base Map</label>
-                        <select key="basemap" name="basemap">
-                            <option value="dark" selected>Dark</option>
-                            <option value="positron">Light</option>
-                            <option value="fiord">Fiord</option>
-                            <option value="bright">Bright</option>
-                            <option value="none-black">Solid Black</option>
-                            <option value="none-white">Solid White</option>
-                            <option value="dark-matter-nolabels">Dark (no labels)</option>
-                            <option value="positron-nolabels">Light (no labels)</option>
+                        <select key="basemap" name="basemap" id="basemap-select">
+                            <optgroup label="Dark" data-theme="dark">
+                                <option value="dark" selected>Dark</option>
+                                <option value="dark-matter-nolabels">Dark (no labels)</option>
+                                <option value="fiord">Fiord</option>
+                                <option value="none-black">Solid Black</option>
+                            </optgroup>
+                            <optgroup label="Light" data-theme="light">
+                                <option value="positron">Light</option>
+                                <option value="positron-nolabels">Light (no labels)</option>
+                                <option value="bright">Bright</option>
+                                <option value="none-white">Solid White</option>
+                            </optgroup>
                             <option value="raster">Custom Raster</option>
                         </select>
                     </div>
@@ -180,8 +174,10 @@
         });
 
         const nodes = {
-            gradient: document.getElementById("gradient-input"),
+            copyGradient: document.getElementById("copy-gradient"),
+            presetSelect: document.getElementById("preset-select"),
             rasterUrl: document.getElementById("raster-url-input"),
+            basemapSelect: document.getElementById("basemap-select"),
             properties: document.getElementById("property-modal-link"),
             help: document.getElementById("help-modal-link"),
             warnings: document.getElementById("warnings-container"),
@@ -189,20 +185,33 @@
             tileUrl: document.getElementById("tile-url"),
         };
 
+        const presetList = globalThis.GRADIENT_PRESETS;
+        const presets = Object.fromEntries(presetList.map((p) => [p.name, p.stops]));
+        const themeLabels = { dark: "Dark maps", light: "Light maps" };
+        for (const [theme, label] of Object.entries(themeLabels)) {
+            const group = createElement.optgroup({ label, "data-theme": theme });
+            for (const p of presetList.filter((p) => p.theme === theme)) {
+                const text = p.name.replace(/(^|-)(.)/g, (_, sep, ch) => (sep && "/") + ch.toUpperCase());
+                group.append(createElement.option({ value: p.name }, text));
+            }
+            nodes.presetSelect.append(group);
+        }
+
+        const { color: hashColor, gradient: hashGradient, ...hashParams } = getUrlHashParameters();
+        const hashStops = parseGradient(hashGradient);
+
         const options = livewire({
-            color: null,
             before: null,
             after: null,
             size: "512",
             basemap: "dark",
             filter: null,
-            gradient: null,
             rasterUrl: null,
-            ...getUrlHashParameters(),
-
-            $color: ({ color }) => (color === "custom" ? null : color),
-            $gradient: ({ color, gradient }) =>
-                color === "custom" ? gradient : null,
+            ...hashParams,
+            color: hashStops ? null : presets[hashColor] ? hashColor : "orange",
+            gradient: hashStops
+                ? formatGradient(hashStops.toSorted((a, b) => a.value - b.value))
+                : null,
 
             $rasterUrl: ({ basemap, rasterUrl }) =>
                 basemap === "raster" && rasterUrl
@@ -244,21 +253,12 @@
                         return `https://basemaps.cartocdn.com/gl/${basemap}-gl-style/style.json`;
                 }
             },
-            $queryString: ({ before, after, filter, $gradient, $color }) =>
-                encodeQueryString({
-                    before,
-                    after,
-                    filter,
-                    gradient: $gradient,
-                    color: $color,
-                }),
+            $stops: ({ color, gradient }) => gradient ?? presets[color],
+            $queryString: ({ before, after, filter, color, gradient }) =>
+                encodeQueryString({ before, after, filter, color, gradient }),
             $tileUrl: ({ $queryString }) =>
                 "/tile/{z}/{x}/{y}{ratio}?" + $queryString,
         })
-            .watch(["color"], ({ color }) => {
-                nodes.gradient.style.display =
-                    color === "custom" ? "grid" : "none";
-            })
             .watch(["basemap"], ({ basemap }) => {
                 nodes.rasterUrl.style.display =
                     basemap === "raster" ? "grid" : "none";
@@ -295,6 +295,19 @@
                 setUrlHashParameters(params);
             });
 
+        const gradientEditor = new GradientEditor(
+            document.getElementById("gradient-editor"),
+            (gradient) => {
+                options.color = null;
+                options.gradient = gradient;
+            },
+        );
+
+        options.watch(["$stops", "color"], ({ $stops, color }) => {
+            gradientEditor.setValue($stops);
+            nodes.presetSelect.value = color ?? "custom";
+        });
+
         const inspector = globalThis.INSPECT_ENABLED
             ? new ActivityInspector(map, options)
             : null;
@@ -310,6 +323,35 @@
             const original = nodes.tileUrl.innerText;
             nodes.tileUrl.innerText = "Copied!";
             setTimeout(() => (nodes.tileUrl.innerText = original), 1500);
+        });
+
+        let basemapModified = false;
+        nodes.basemapSelect.addEventListener("input", () => (basemapModified = true));
+
+        nodes.presetSelect.addEventListener("change", () => {
+            const option = nodes.presetSelect.selectedOptions[0];
+            options.color = option.value;
+            options.gradient = null;
+
+            const theme = option.parentElement.dataset.theme;
+            const current = nodes.basemapSelect.selectedOptions[0];
+            const currentGroup = current?.parentElement;
+            if (basemapModified || !currentGroup?.dataset.theme) return;
+            if (currentGroup.dataset.theme === theme) return;
+
+            const target = nodes.basemapSelect.querySelector(
+                `optgroup[data-theme="${theme}"]`,
+            );
+            const index = [...currentGroup.children].indexOf(current);
+            const replacement = target.children[index] ?? target.children[0];
+            nodes.basemapSelect.value = replacement.value;
+            options.basemap = replacement.value;
+        });
+
+        nodes.copyGradient.addEventListener("click", async () => {
+            await navigator.clipboard.writeText(options.$stops);
+            nodes.copyGradient.classList.add("--copied");
+            setTimeout(() => nodes.copyGradient.classList.remove("--copied"), 1500);
         });
 
         // Wire up form to reactive data stuff
