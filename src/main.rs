@@ -452,7 +452,7 @@ fn command_render_tile(global: GlobalOpts, args: TileCmdArgs) -> Result<()> {
     let mut file = BufWriter::new(File::create(output)?);
 
     let filter = ActivityFilter::new(before, after, filter);
-    let gradient = gradient.unwrap_or_else(|| PINKISH.clone());
+    let gradient = gradient.unwrap_or_else(|| PINKISH.gradient.clone());
     let png = match raster::rasterize_tile(zxy, width, &filter, &db, &config)? {
         Some(raster) => raster.encode_png(&gradient),
         None => raster::encode_empty_png(width, width, &gradient),
@@ -476,7 +476,7 @@ fn command_render_view(global: GlobalOpts, args: RenderCmdArgs) -> Result<()> {
     let db = global.database_ro()?;
     let config = db.load_config()?;
     let filter = ActivityFilter::new(before, after, filter);
-    let gradient = gradient.unwrap_or_else(|| PINKISH.clone());
+    let gradient = gradient.unwrap_or_else(|| PINKISH.gradient.clone());
     let mut file = BufWriter::new(File::create(output)?);
 
     // If height isn't given, maintain the viewport's aspect ratio

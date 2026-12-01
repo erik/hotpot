@@ -11,29 +11,135 @@ use serde::{Deserialize, Deserializer};
 use crate::db::{ActivityFilter, Config, Database, decode_line};
 use crate::tile::{Tile, TileActivityMask, TileBounds, WebMercatorViewport};
 
-pub static PINKISH: LinearGradient = LinearGradient::from_stops(&[
-    (1, [0xff, 0xb1, 0xff, 0x7f]),
-    (10, [0xff, 0xb1, 0xff, 0xff]),
-    (50, [0xff, 0xff, 0xff, 0xff]),
-]);
+pub struct GradientPreset {
+    pub name: &'static str,
+    pub stops: &'static [(u8, [u8; 4])],
+    pub gradient: LinearGradient,
+}
 
-pub static BLUE_RED: LinearGradient = LinearGradient::from_stops(&[
-    (1, [0x3f, 0x5e, 0xfb, 0xff]),
-    (10, [0xfc, 0x46, 0x6b, 0xff]),
-    (50, [0xff, 0xff, 0xff, 0xff]),
-]);
+impl GradientPreset {
+    const fn new(name: &'static str, stops: &'static [(u8, [u8; 4])]) -> Self {
+        GradientPreset {
+            name,
+            stops,
+            gradient: LinearGradient::from_stops(stops),
+        }
+    }
 
-pub static RED: LinearGradient = LinearGradient::from_stops(&[
-    (1, [0xb2, 0x0a, 0x2c, 0xff]),
-    (10, [0xff, 0xfb, 0xd5, 0xff]),
-    (50, [0xff, 0xff, 0xff, 0xff]),
-]);
+    pub fn stops_string(&self) -> String {
+        self.stops
+            .iter()
+            .map(|(t, [r, g, b, a])| match a {
+                0xff => format!("{t}:{r:02x}{g:02x}{b:02x}"),
+                _ => format!("{t}:{r:02x}{g:02x}{b:02x}{a:02x}"),
+            })
+            .collect::<Vec<_>>()
+            .join(";")
+    }
+}
 
-pub static ORANGE: LinearGradient = LinearGradient::from_stops(&[
-    (1, [0xfc, 0x4a, 0x1a, 0xff]),
-    (10, [0xf7, 0xb7, 0x33, 0xff]),
-    (50, [0xfd, 0xed, 0xce, 0xff]),
-]);
+pub static ORANGE: GradientPreset = GradientPreset::new(
+    "orange",
+    &[
+        (1, [0xfc, 0x4a, 0x1a, 0xff]),
+        (10, [0xf7, 0xb7, 0x33, 0xff]),
+        (50, [0xfd, 0xed, 0xce, 0xff]),
+    ],
+);
+
+pub static PINKISH: GradientPreset = GradientPreset::new(
+    "pinkish",
+    &[
+        (1, [0xff, 0xb1, 0xff, 0x7f]),
+        (10, [0xff, 0xb1, 0xff, 0xff]),
+        (50, [0xff, 0xff, 0xff, 0xff]),
+    ],
+);
+
+pub static BLUE_RED: GradientPreset = GradientPreset::new(
+    "blue-red",
+    &[
+        (1, [0x3f, 0x5e, 0xfb, 0xff]),
+        (10, [0xfc, 0x46, 0x6b, 0xff]),
+        (50, [0xff, 0xff, 0xff, 0xff]),
+    ],
+);
+
+pub static RED: GradientPreset = GradientPreset::new(
+    "red",
+    &[
+        (1, [0xb2, 0x0a, 0x2c, 0xff]),
+        (10, [0xff, 0xfb, 0xd5, 0xff]),
+        (50, [0xff, 0xff, 0xff, 0xff]),
+    ],
+);
+
+// Presets from here on derive from the Tailwind CSS color palette.
+pub static GLACIER: GradientPreset = GradientPreset::new(
+    "glacier",
+    &[
+        (1, [0x1e, 0x40, 0xaf, 0xff]),
+        (6, [0x38, 0xbd, 0xf8, 0xff]),
+        (25, [0xa5, 0xf3, 0xfc, 0xff]),
+        (60, [0xf0, 0xfd, 0xff, 0xff]),
+    ],
+);
+
+pub static EMBER: GradientPreset = GradientPreset::new(
+    "ember",
+    &[
+        (1, [0x7c, 0x1d, 0x6f, 0xff]),
+        (6, [0xdb, 0x27, 0x77, 0xff]),
+        (20, [0xfb, 0x92, 0x3c, 0xff]),
+        (60, [0xfe, 0xf0, 0x8a, 0xff]),
+    ],
+);
+
+pub static INK: GradientPreset = GradientPreset::new(
+    "ink",
+    &[
+        (1, [0x3b, 0x82, 0xf6, 0xff]),
+        (8, [0x1d, 0x4e, 0xd8, 0xff]),
+        (30, [0x1e, 0x1b, 0x4b, 0xff]),
+    ],
+);
+
+pub static BERRY: GradientPreset = GradientPreset::new(
+    "berry",
+    &[
+        (1, [0xf4, 0x72, 0xb6, 0xff]),
+        (6, [0xdb, 0x27, 0x77, 0xff]),
+        (20, [0x9d, 0x17, 0x4d, 0xff]),
+        (60, [0x4a, 0x04, 0x4e, 0xff]),
+    ],
+);
+
+pub static RUST: GradientPreset = GradientPreset::new(
+    "rust",
+    &[
+        (1, [0xfb, 0x92, 0x3c, 0xff]),
+        (6, [0xea, 0x58, 0x0c, 0xff]),
+        (25, [0x9a, 0x34, 0x12, 0xff]),
+        (60, [0x45, 0x0a, 0x0a, 0xff]),
+    ],
+);
+
+pub static GRAPHITE: GradientPreset = GradientPreset::new(
+    "graphite",
+    &[
+        (1, [0x64, 0x74, 0x8b, 0xff]),
+        (8, [0x33, 0x41, 0x55, 0xff]),
+        (30, [0x0f, 0x17, 0x2a, 0xff]),
+    ],
+);
+
+pub static PRESETS: [&GradientPreset; 10] = [
+    &ORANGE, &PINKISH, &BLUE_RED, &RED, &GLACIER, &EMBER, &INK, &BERRY, &RUST, &GRAPHITE,
+];
+
+pub fn preset(name: &str) -> Option<&'static GradientPreset> {
+    PRESETS.iter().copied().find(|p| p.name == name)
+}
 
 pub struct TileRaster {
     bounds: TileBounds,

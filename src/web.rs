@@ -272,12 +272,10 @@ impl StyleParams {
         match (&self.gradient, self.color.as_deref()) {
             (Some(gradient), None) => Ok(gradient),
             (Some(_), Some(_)) => Err("cannot specify both gradient and color"),
-            (None, None) => Ok(&raster::ORANGE),
-            (None, Some("pinkish")) => Ok(&raster::PINKISH),
-            (None, Some("blue-red")) => Ok(&raster::BLUE_RED),
-            (None, Some("red")) => Ok(&raster::RED),
-            (None, Some("orange")) => Ok(&raster::ORANGE),
-            (None, Some(_)) => Err("invalid color name"),
+            (None, None) => Ok(&raster::ORANGE.gradient),
+            (None, Some(name)) => raster::preset(name)
+                .map(|p| &p.gradient)
+                .ok_or("invalid color name"),
         }
     }
 }
