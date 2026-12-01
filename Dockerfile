@@ -1,4 +1,4 @@
-FROM rust:1-slim-trixie as builder
+FROM rust:1-slim-trixie AS builder
 
 WORKDIR /build
 
