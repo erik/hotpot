@@ -89,6 +89,7 @@ body {
     margin: 1rem;
     overflow: auto;
     z-index: 999;
+    -webkit-tap-highlight-color: transparent;
 
     .modal-link {
         color: var(--accent);
