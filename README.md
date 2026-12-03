@@ -1,6 +1,6 @@
 # hotpot
 
-![](https://user-images.githubusercontent.com/188935/273125894-7f76eabb-585b-405d-af16-a93df2d85cb4.png)
+![](https://github.com/user-attachments/assets/4110b9fd-99e4-47c9-ab10-5426f2b1ef74)
 
 Render customizable activity heatmap images from GPS tracks extracted from GPX,
 TCX, and FIT files. Includes a built-in web server for [XYZ tiles] and endpoints
