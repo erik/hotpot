@@ -26,96 +26,101 @@
 <body>
     <div id="map"></div>
     <div id="map-overlay">
-        <details>
-            <summary><span>Settings</span></summary>
-            <span id="help-modal-link" class="modal-link">Help</span>
+        <div class="panel">
+            <div class="panel-header">
+                <button type="button" class="panel-toggle" id="settings-toggle"
+                    aria-expanded="false" aria-controls="settings-body">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>
+                    <span class="panel-title">Settings</span>
+                </button>
+                <span id="help-modal-link" class="modal-link">Help</span>
+            </div>
 
-            <form class="settings" autocomplete="off">
-                <fieldset>
+            <div class="panel-body" id="settings-body" inert>
+                <div class="panel-body-inner">
+                    <form class="settings" autocomplete="off">
+                        <fieldset>
 
-                    <div class="form-row even">
-                        <div class="date-input">
-                            <label for="after">Start Date</label>
-                            <input key="after" type="date" name="after" id="after" />
-                        </div>
-                        <div class="date-input">
-                            <label for="before">End Date</label>
-                            <input key="before" type="date" name="before" id="before" />
-                        </div>
-                    </div>
+                            <div class="form-row">
+                                <label for="after">Start Date</label>
+                                <input key="after" type="date" name="after" id="after" />
+                            </div>
 
-                    <div class="form-row">
-                        <div class="filter-label">
-                            <label for="filter">Property Filter</label>
-                            <span class="modal-link" id="property-modal-link">Properties</span>
-                        </div>
-                        <textarea x-debounce key="filter" name="filter"
-                            placeholder='e.g. elevation_gain > 1000'></textarea>
-                    </div>
+                            <div class="form-row">
+                                <label for="before">End Date</label>
+                                <input key="before" type="date" name="before" id="before" />
+                            </div>
 
-                    <div class="activity-count-row">
-                        Matched activities
-                        <span id="activity-count">• • •</span>
-                    </div>
-                </fieldset>
+                            <div class="form-row --top">
+                                <label for="filter">Filter</label>
+                                <textarea x-debounce key="filter" name="filter" id="filter"
+                                    placeholder='e.g. elevation_gain > 1000'></textarea>
+                                <div class="activity-count-row">
+                                    <span><span id="activity-count">• • •</span> activities</span>
+                                    <span class="modal-link" id="property-modal-link">Properties</span>
+                                </div>
+                            </div>
+                        </fieldset>
 
-                <fieldset>
-                    <div class="form-row simple">
-                        <div class="gradient-label">
-                            <label for="preset-select">Gradient</label>
-                            <button type="button" class="icon-button" id="copy-gradient"
-                                title="Copy gradient" aria-label="Copy gradient">
-                                <svg class="__copy" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" /></svg>
-                                <svg class="__check" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7" /></svg>
-                            </button>
-                        </div>
-                        <select id="preset-select">
-                            <option value="custom" disabled hidden>Custom</option>
-                        </select>
-                        <div id="gradient-editor"></div>
-                    </div>
+                        <fieldset>
+                            <div class="form-row">
+                                <div class="field-label">
+                                    <label for="preset-select">Gradient</label>
+                                    <button type="button" class="icon-button" id="copy-gradient"
+                                        title="Copy gradient" aria-label="Copy gradient">
+                                        <svg class="__copy" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" /></svg>
+                                        <svg class="__check" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7" /></svg>
+                                    </button>
+                                </div>
+                                <select id="preset-select">
+                                    <option value="custom" disabled hidden>Custom</option>
+                                </select>
+                                <div id="gradient-editor"></div>
+                            </div>
 
-                    <div class="form-row simple">
-                        <label for="basemap">Base Map</label>
-                        <select key="basemap" name="basemap" id="basemap-select">
-                            <optgroup label="Dark" data-theme="dark">
-                                <option value="dark" selected>Dark</option>
-                                <option value="dark-matter-nolabels">Dark (no labels)</option>
-                                <option value="fiord">Fiord</option>
-                                <option value="none-black">Solid Black</option>
-                            </optgroup>
-                            <optgroup label="Light" data-theme="light">
-                                <option value="positron">Light</option>
-                                <option value="positron-nolabels">Light (no labels)</option>
-                                <option value="bright">Bright</option>
-                                <option value="none-white">Solid White</option>
-                            </optgroup>
-                            <option value="raster">Custom Raster</option>
-                        </select>
-                    </div>
+                            <div class="form-row">
+                                <label for="basemap">Base Map</label>
+                                <select key="basemap" name="basemap" id="basemap-select">
+                                    <optgroup label="Dark" data-theme="dark">
+                                        <option value="dark" selected>Dark</option>
+                                        <option value="dark-matter-nolabels">Dark (no labels)</option>
+                                        <option value="fiord">Fiord</option>
+                                        <option value="none-black">Solid Black</option>
+                                    </optgroup>
+                                    <optgroup label="Light" data-theme="light">
+                                        <option value="positron">Light</option>
+                                        <option value="positron-nolabels">Light (no labels)</option>
+                                        <option value="bright">Bright</option>
+                                        <option value="none-white">Solid White</option>
+                                    </optgroup>
+                                    <option value="raster">Custom Raster</option>
+                                </select>
+                            </div>
 
-                    <div class="form-row simple" id="raster-url-input" style="display: none">
-                        <label for="rasterUrl">Raster URL</label>
-                        <input key="rasterUrl" name="rasterUrl" x-debounce
-                            placeholder="https://tile.example.com/{z}/{x}/{y}.png" />
-                    </div>
+                            <div class="form-row" id="raster-url-input" style="display: none">
+                                <label for="rasterUrl">Raster URL</label>
+                                <input key="rasterUrl" name="rasterUrl" x-debounce
+                                    placeholder="https://tile.example.com/{z}/{x}/{y}.png" />
+                            </div>
 
-                    <div class="form-row simple">
-                        <label for="size">Tile Size</label>
-                        <select key="size" name="size">
-                            <option value="256">256px</option>
-                            <option value="512" selected>512px</option>
-                        </select>
-                    </div>
-                    <div class="form-row simple">
-                        <label>Tile URL</label>
-                        <div id="tile-url" class="value" title="Click to copy">• • •</div>
-                    </div>
-                </fieldset>
-            </form>
+                            <div class="form-row">
+                                <label for="size">Tile Size</label>
+                                <select key="size" name="size">
+                                    <option value="256">256px</option>
+                                    <option value="512" selected>512px</option>
+                                </select>
+                            </div>
+                            <div class="form-row">
+                                <label>Tile URL</label>
+                                <div id="tile-url" title="Click to copy">• • •</div>
+                            </div>
+                        </fieldset>
+                    </form>
 
-            <div id="warnings-container"></div>
-        </details>
+                    <div id="warnings-container"></div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -180,6 +185,8 @@
             basemapSelect: document.getElementById("basemap-select"),
             properties: document.getElementById("property-modal-link"),
             help: document.getElementById("help-modal-link"),
+            settingsToggle: document.getElementById("settings-toggle"),
+            settingsBody: document.getElementById("settings-body"),
             warnings: document.getElementById("warnings-container"),
             activityCount: document.getElementById("activity-count"),
             tileUrl: document.getElementById("tile-url"),
@@ -400,6 +407,11 @@
             createPropertyModal(globalThis.ACTIVITY_PROPERTIES),
         );
         nodes.help.addEventListener("click", () => createHelpModal());
+        nodes.settingsToggle.addEventListener("click", () => {
+            const open = nodes.settingsToggle.ariaExpanded !== "true";
+            nodes.settingsToggle.ariaExpanded = open;
+            nodes.settingsBody.inert = !open;
+        });
     </script>
 </body>
 
