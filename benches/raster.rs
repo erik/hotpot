@@ -92,7 +92,7 @@ fn bench_rasterize_tile(c: &mut Criterion) {
                             .expect("rasterize tile");
 
                     let bytes = raster
-                        .map(|raster| raster.encode_png(&PINKISH))
+                        .map(|raster| raster.encode_png(&PINKISH.gradient))
                         .unwrap_or_default();
 
                     black_box(bytes)
@@ -118,7 +118,7 @@ fn bench_rasterize_tile(c: &mut Criterion) {
                     rasterize_tile(tile, 512, &filter, &db, &config).expect("rasterize tile");
 
                 let bytes = raster
-                    .map(|raster| raster.encode_png(&PINKISH))
+                    .map(|raster| raster.encode_png(&PINKISH.gradient))
                     .unwrap_or_default();
 
                 black_box(bytes)
@@ -158,7 +158,7 @@ fn bench_render_view(c: &mut Criterion) {
             b.iter(|| {
                 let raster = render_view(
                     viewport.clone(),
-                    &PINKISH,
+                    &PINKISH.gradient,
                     size,
                     size,
                     &ActivityFilter::default(),
