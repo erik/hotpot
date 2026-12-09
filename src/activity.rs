@@ -11,7 +11,7 @@ use csv::StringRecord;
 use fitparser::de::{DecodeOption, FitObject, FitStreamProcessor};
 use fitparser::profile::MesgNum;
 use flate2::read::GzDecoder;
-use geo::{Distance, Euclidean, MapCoords, Simplify};
+use geo::{Distance, Euclidean, Haversine, MapCoords, Simplify};
 use geo_types::{LineString, MultiLineString, Point};
 use rayon::iter::{ParallelBridge, ParallelIterator};
 use rusqlite::params;
@@ -21,7 +21,7 @@ use walkdir::WalkDir;
 use crate::db;
 use crate::db::{Config, Database, encode_line};
 use crate::tile::{BBox, LngLat, Tile, WebMercator};
-use crate::track_stats::{TrackPoint, TrackStats};
+use crate::track_stats::{PAUSE_THRESHOLD_SECS, TrackPoint, TrackStats};
 
 struct TileClipper {
     zoom: u8,
@@ -116,6 +116,47 @@ pub struct RawActivity {
 /// How far apart two points can be (meters) before we consider them to be a
 /// separate line segment.
 pub const MAX_POINT_DISTANCE: f64 = 5000.0;
+
+/// A run of points that stays within this many meters of its first point for
+/// at least `PAUSE_THRESHOLD_SECS` of recording (pauses don't count) is GPS
+/// drift from standing still indoors, etc. and gets collapsed to that first
+/// point.
+const STATIONARY_RADIUS_METERS: f64 = 25.0;
+
+/// Lines with untimed points are left as is.
+fn remove_gps_jitter(line: &mut Vec<TrackPoint>) {
+    let Some(timestamps) = line
+        .iter()
+        .map(|pt| pt.timestamp)
+        .collect::<Option<Vec<_>>>()
+    else {
+        return;
+    };
+
+    let mut keep = vec![true; line.len()];
+    let mut start = 0;
+    while start < line.len() {
+        let mut end = start + 1;
+        let mut moving_secs = 0;
+        while end < line.len()
+            && Haversine.distance(line[start].point, line[end].point) <= STATIONARY_RADIUS_METERS
+        {
+            let gap_secs = timestamps[end] - timestamps[end - 1];
+            if gap_secs <= PAUSE_THRESHOLD_SECS {
+                moving_secs += gap_secs;
+            }
+            end += 1;
+        }
+        if moving_secs >= PAUSE_THRESHOLD_SECS {
+            keep[start + 1..end].fill(false);
+            start = end;
+        } else {
+            start += 1;
+        }
+    }
+    let mut keep = keep.into_iter();
+    line.retain(|_| keep.next().unwrap());
+}
 
 impl RawActivity {
     pub fn clip_to_tiles(
@@ -360,6 +401,7 @@ fn parse_fit<R: Read>(reader: &mut R) -> Result<Option<RawActivity>> {
     let stats = TrackStats::from_points(&track_points);
     stats.merge_into(&mut properties);
 
+    remove_gps_jitter(&mut track_points);
     let line: Vec<_> = track_points.iter().map(|pt| pt.point).collect();
     Ok(Some(RawActivity {
         properties,
@@ -399,10 +441,8 @@ fn parse_gpx<R: Read>(reader: &mut R) -> Result<Option<RawActivity>> {
     for segment in &track.segments {
         let mut line = vec![];
         for pt in &segment.points {
-            let point = pt.point();
-            line.push(point);
-            track_points.push(TrackPoint {
-                point,
+            line.push(TrackPoint {
+                point: pt.point(),
                 elevation: pt.elevation,
                 timestamp: pt
                     .time
@@ -410,9 +450,11 @@ fn parse_gpx<R: Read>(reader: &mut R) -> Result<Option<RawActivity>> {
                     .map(OffsetDateTime::unix_timestamp),
             });
         }
+        track_points.extend(line.clone());
+        remove_gps_jitter(&mut line);
 
         if !line.is_empty() {
-            lines.push(LineString::from(line));
+            lines.push(line.iter().map(|pt| pt.point).collect());
         }
     }
 
@@ -466,18 +508,17 @@ fn parse_tcx<R: Read>(reader: &mut BufReader<R>) -> Result<Option<RawActivity>> 
                     continue;
                 };
 
-                let point = Point::new(pos.longitude, pos.latitude);
-                line.push(point);
-
-                track_points.push(TrackPoint {
-                    point,
+                line.push(TrackPoint {
+                    point: Point::new(pos.longitude, pos.latitude),
                     elevation: pt.altitude_meters,
                     timestamp: Some(pt.time.timestamp()),
                 });
             }
+            track_points.extend(line.clone());
+            remove_gps_jitter(&mut line);
 
             if !line.is_empty() {
-                lines.push(LineString::from(line));
+                lines.push(line.iter().map(|pt| pt.point).collect());
             }
         }
     }
@@ -883,6 +924,73 @@ mod tests {
 
         // First/last 5 points (0-400m) fall within the trim distance
         assert_eq!(clip(450.0), [&full[0][5..=15]]);
+    }
+
+    fn fixture_line(json: &str) -> Vec<TrackPoint> {
+        let coords: Vec<(f64, f64, Option<i64>)> = serde_json::from_str(json).unwrap();
+        coords
+            .into_iter()
+            .map(|(lng, lat, timestamp)| TrackPoint {
+                point: Point::new(lng, lat),
+                elevation: None,
+                timestamp,
+            })
+            .collect()
+    }
+
+    fn remove_gps_jitter_points(mut line: Vec<TrackPoint>) -> Vec<Point> {
+        remove_gps_jitter(&mut line);
+        line_points(&line)
+    }
+
+    fn line_points(line: &[TrackPoint]) -> Vec<Point> {
+        line.iter().map(|pt| pt.point).collect()
+    }
+
+    #[test]
+    fn test_remove_gps_jitter_collapses_cluster() {
+        let line = fixture_line(include_str!("../tests/fixtures/stationary_cluster.json"));
+        let walk_in = line_points(&line[..=46]);
+        assert_eq!(remove_gps_jitter_points(line), walk_in);
+    }
+
+    #[test]
+    fn test_remove_gps_jitter_keeps_roundabout_laps() {
+        let line = fixture_line(include_str!("../tests/fixtures/roundabout_laps.json"));
+        let expected = line_points(&line);
+        assert_eq!(remove_gps_jitter_points(line), expected);
+    }
+
+    #[test]
+    fn test_remove_gps_jitter_keeps_pause_and_slow_walk() {
+        let line = fixture_line(include_str!("../tests/fixtures/paused_commute.json"));
+        let expected = line_points(&line);
+        assert_eq!(remove_gps_jitter_points(line), expected);
+    }
+
+    #[test]
+    fn test_remove_gps_jitter_skips_lines_with_untimed_points() {
+        let line = fixture_line(include_str!("../tests/fixtures/untimed_jitter.json"));
+        let expected = line_points(&line);
+        assert_eq!(remove_gps_jitter_points(line), expected);
+    }
+
+    #[test]
+    fn test_remove_gps_jitter_keeps_clusters_apart_across_pause() {
+        let (a, b) = (Point::new(13.388, 52.492), Point::new(13.46, 52.492));
+        let line: Vec<_> = (0..100)
+            .map(|t| (a, t))
+            .chain((0..10).map(|t| (b, 10_000 + t)))
+            .map(|(point, t)| TrackPoint {
+                point,
+                elevation: None,
+                timestamp: Some(t),
+            })
+            .collect();
+        let remaining = remove_gps_jitter_points(line);
+        assert!(remaining.iter().all(|&p| p == a || p == b), "{remaining:?}");
+        assert_eq!(remaining.iter().filter(|&&p| p == a).count(), 1);
+        assert_eq!(remaining.iter().filter(|&&p| p == b).count(), 10);
     }
 
     #[test]
