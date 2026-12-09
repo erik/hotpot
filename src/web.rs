@@ -42,7 +42,7 @@ pub struct Config {
     pub routes: RouteConfig,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct RouteConfig {
     pub tiles: bool,
     pub strava_webhook: bool,
@@ -721,12 +721,8 @@ mod tests {
             upload_token: None,
             routes: RouteConfig {
                 tiles: true,
-                strava_webhook: false,
-                strava_auth: false,
-                upload: false,
                 render: true,
-                fetch: false,
-                inspect: false,
+                ..Default::default()
             },
         }
         .build_router(db)
@@ -766,5 +762,62 @@ mod tests {
 
         let etag2 = response.headers().get(header::ETAG).unwrap().clone();
         assert_ne!(etag, etag2);
+    }
+
+    #[tokio::test]
+    async fn test_upload_requires_token() {
+        let db = Database::memory().expect("db create");
+        let conn = db.connection().expect("db connection");
+        let router = Config {
+            cors: false,
+            upload_token: Some("secret".to_string()),
+            routes: RouteConfig {
+                upload: true,
+                ..Default::default()
+            },
+        }
+        .build_router(db)
+        .unwrap();
+
+        let body = [
+            b"--BOUNDARY\r\n\
+              Content-Disposition: form-data; name=\"file\"; filename=\"sample.gpx\"\r\n\
+              Content-Type: application/gpx+xml\r\n\r\n"
+                .as_slice(),
+            include_bytes!("../tests/fixtures/activities/sample.gpx"),
+            b"\r\n--BOUNDARY--\r\n",
+        ]
+        .concat();
+        let upload = |token: Option<&str>| {
+            let mut request = axum::http::Request::builder()
+                .method(Method::POST)
+                .uri("/upload")
+                .header(
+                    header::CONTENT_TYPE,
+                    "multipart/form-data; boundary=BOUNDARY",
+                );
+            if let Some(token) = token {
+                request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+            }
+            router
+                .clone()
+                .oneshot(request.body(Body::from(body.clone())).unwrap())
+        };
+
+        let count_activities = || -> i64 {
+            conn.query_row("SELECT count(*) FROM activities", [], |r| r.get(0))
+                .unwrap()
+        };
+
+        let response = upload(None).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+        let response = upload(Some("wrong")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(count_activities(), 0);
+
+        let response = upload(Some("secret")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(count_activities(), 1);
     }
 }

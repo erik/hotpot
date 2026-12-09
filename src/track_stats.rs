@@ -256,6 +256,65 @@ mod tests {
     }
 
     #[test]
+    fn test_merge_into_overwrites_and_skips_missing() {
+        let stats = TrackStats::from_points(&[
+            trackpoint(52.5200, 13.4050, None, Some(1000)),
+            trackpoint(52.5209, 13.4050, None, Some(1010)),
+        ]);
+
+        let mut properties = HashMap::from([
+            ("total_distance".to_string(), serde_json::json!(12345)),
+            ("elevation_gain".to_string(), serde_json::json!(42)),
+            ("name".to_string(), serde_json::json!("ride")),
+        ]);
+        stats.merge_into(&mut properties);
+
+        let distance = properties["total_distance"].as_f64().unwrap();
+        assert!((distance - 0.100).abs() < 0.005, "distance was {distance}");
+        assert_eq!(properties["elapsed_time"], serde_json::json!(10));
+        assert!(properties.contains_key("average_speed"));
+
+        // No elevation data, so the existing value is kept and no new keys added
+        assert_eq!(properties["elevation_gain"], serde_json::json!(42));
+        assert!(!properties.contains_key("min_elevation"));
+        assert_eq!(properties["name"], serde_json::json!("ride"));
+    }
+
+    #[test]
+    fn test_speed_ignores_gps_jumps() {
+        let points = vec![
+            trackpoint(52.5200, 13.4050, None, Some(1000)),
+            trackpoint(52.5209, 13.4050, None, Some(1010)),
+            // ~50km away 10s later
+            trackpoint(52.9700, 13.4050, None, Some(1020)),
+        ];
+        let stats = TrackStats::from_points(&points);
+        assert_eq!(stats.moving_time, Some(10));
+        let max = stats.max_speed.unwrap();
+        assert!((max - 36.0).abs() < 2.0, "max_speed was {}", max);
+    }
+
+    #[test]
+    fn test_pause_threshold_is_inclusive() {
+        let points = vec![
+            trackpoint(0.0, 0.0, None, Some(1000)),
+            trackpoint(0.0, 0.0, None, Some(1060)),
+        ];
+        let stats = TrackStats::from_points(&points);
+        assert_eq!(stats.moving_time, Some(60));
+    }
+
+    #[test]
+    fn test_elevation_from_two_points() {
+        let points = vec![
+            trackpoint(0.0, 0.0, Some(100.0), None),
+            trackpoint(0.0, 0.0, Some(110.0), None),
+        ];
+        let stats = TrackStats::from_points(&points);
+        assert_eq!(stats.elevation_gain, Some(10.0));
+    }
+
+    #[test]
     fn test_speed() {
         // Two points ~100m apart, 10s gap => 10 m/s => 36 km/h
         let points = vec![

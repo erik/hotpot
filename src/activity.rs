@@ -818,6 +818,7 @@ pub fn import_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tile::EARTH_CIRCUMFERENCE;
 
     fn test_activity(coords: Vec<(f64, f64)>) -> RawActivity {
         RawActivity {
@@ -852,6 +853,36 @@ mod tests {
                 .collect();
             assert_eq!(lines, [2, 2], "z{z}");
         }
+    }
+
+    #[test]
+    fn test_clip_trims_start_and_end() {
+        // 21 points heading east, 100m apart (in ground meters)
+        let lat: f64 = 52.52;
+        let meters_per_deg = EARTH_CIRCUMFERENCE / 360.0 * lat.to_radians().cos();
+        let track: Vec<_> = (0..=20)
+            .map(|i| (13.4 + (i as f64 * 100.0) / meters_per_deg, lat))
+            .collect();
+
+        let clip = |trim_dist| {
+            let config = db::Config {
+                zoom_levels: vec![8],
+                trim_dist,
+                ..db::Config::default()
+            };
+            let clipped = test_activity(track.clone()).clip_to_tiles(&config);
+            clipped
+                .iter()
+                .map(|(_, line)| line.0.clone())
+                .collect::<Vec<_>>()
+        };
+
+        let full = clip(0.0);
+        assert_eq!(full.len(), 1);
+        assert_eq!(full[0].len(), 21);
+
+        // First/last 5 points (0-400m) fall within the trim distance
+        assert_eq!(clip(450.0), [&full[0][5..=15]]);
     }
 
     #[test]

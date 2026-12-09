@@ -730,6 +730,41 @@ mod tests {
         }
     }
 
+    #[test]
+    fn test_linear_gradient_interpolates_between_stops() {
+        let gradient = "1:204060ff;5:a0c0e0bf".parse::<LinearGradient>().unwrap();
+        assert_eq!(palette_color(&gradient, 2), [0x40, 0x60, 0x80, 0xef]);
+        assert_eq!(palette_color(&gradient, 3), [0x60, 0x80, 0xa0, 0xdf]);
+    }
+
+    #[test]
+    fn test_add_activity_from_higher_zoom_source() {
+        let target = Tile::new(0, 0, 0);
+        let source = TileBounds::from(1, &target);
+        let mask = target.build_mask(&[], 4);
+        let mut raster = TileRaster::new(target, source, 4, 4);
+
+        // Bottom-right source tile, horizontal line overrunning the right edge
+        let line = [Coord { x: 0, y: 1 }, Coord { x: 4, y: 1 }];
+        raster.add_activity(&Tile::new(1, 1, 1), line, &mask);
+
+        // Top-right source tile, vertical line
+        let line = [Coord { x: 2, y: 4 }, Coord { x: 2, y: 0 }];
+        raster.add_activity(&Tile::new(1, 0, 1), line, &mask);
+
+        // Top-left source tile, diagonal from the top-left corner
+        let line = [Coord { x: 0, y: 4 }, Coord { x: 2, y: 2 }];
+        raster.add_activity(&Tile::new(0, 0, 1), line, &mask);
+
+        #[rustfmt::skip]
+        assert_eq!(raster.pixels, [
+            1, 0, 0, 1,
+            0, 1, 0, 1,
+            0, 0, 0, 1,
+            0, 0, 1, 1,
+        ]);
+    }
+
     fn raster_4x4() -> TileRaster {
         let bounds = TileBounds {
             z: 0,

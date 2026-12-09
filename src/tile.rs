@@ -8,7 +8,7 @@ use geo_types::{Coord, Point};
 use crate::db::ActivityMask;
 
 const EARTH_RADIUS_METERS: f64 = 6_378_137.0;
-const EARTH_CIRCUMFERENCE: f64 = 2.0 * PI * EARTH_RADIUS_METERS;
+pub(crate) const EARTH_CIRCUMFERENCE: f64 = 2.0 * PI * EARTH_RADIUS_METERS;
 const ORIGIN_OFFSET: f64 = EARTH_CIRCUMFERENCE / 2.0;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Hash)]
@@ -147,10 +147,6 @@ impl BBox {
         }
     }
 
-    pub fn contains(&self, x: f64, y: f64) -> bool {
-        x >= self.left && y >= self.bot && x <= self.right && y <= self.top
-    }
-
     pub fn intersects_circle(&self, x: f64, y: f64, radius: f64) -> bool {
         // Get nearest point on/in bbox
         let nx = x.clamp(self.left, self.right);
@@ -279,10 +275,11 @@ impl WebMercator {
     pub fn to_mercator_pixel(self, zoom: u8, tile_extent: u32) -> Coord<f64> {
         let scale = mercator_pixel_scale(zoom, tile_extent);
 
-        Coord {
-            x: (scale * (self.0.x() + ORIGIN_OFFSET)),
-            y: (scale * (ORIGIN_OFFSET - self.0.y())),
-        }
+        (
+            (scale * (self.0.x() + ORIGIN_OFFSET)),
+            (scale * (ORIGIN_OFFSET - self.0.y())),
+        )
+            .into()
     }
 
     pub fn to_tile_pixel(self, bbox: &BBox, tile_size: i32) -> Coord<f64> {
@@ -552,6 +549,103 @@ mod tests {
             clipped,
             Some((Point::new(0.0, 0.0).into(), Point::new(10.0, 10.0).into()))
         );
+
+        // Shallow slope (0.5) crossing left and right edges
+        let clipped = bbox.clip_line(&Point::new(-2.0, 1.0).into(), &Point::new(12.0, 8.0).into());
+        assert_eq!(
+            clipped,
+            Some((Point::new(0.0, 2.0).into(), Point::new(10.0, 7.0).into()))
+        );
+
+        // Steep slope (5) crossing bottom and top edges, reversed direction
+        let (start, end) = bbox
+            .clip_line(&Point::new(6.0, 16.0).into(), &Point::new(2.0, -4.0).into())
+            .unwrap();
+        close_enough!(start.0.x(), 4.8, 1e-9);
+        close_enough!(start.0.y(), 10.0, 1e-9);
+        close_enough!(end.0.x(), 2.8, 1e-9);
+        close_enough!(end.0.y(), 0.0, 1e-9);
+
+        // One endpoint inside, exiting through the right edge
+        let clipped = bbox.clip_line(&Point::new(5.0, 5.0).into(), &Point::new(15.0, 7.0).into());
+        assert_eq!(
+            clipped,
+            Some((Point::new(5.0, 5.0).into(), Point::new(10.0, 6.0).into()))
+        );
+
+        // Endpoints in different outside regions, line passes beyond the corner
+        let clipped = bbox.clip_line(&Point::new(-4.0, 8.0).into(), &Point::new(4.0, 16.0).into());
+        assert_eq!(clipped, None);
+    }
+
+    // Reference values from the mercantile README:
+    //   mercantile.bounds(486, 332, 10)
+    //   mercantile.children(mercantile.parent(486, 332, 10))
+    #[test]
+    fn test_tile_bounds_at_higher_zoom() {
+        let bounds = TileBounds::from(10, &Tile::new(243, 166, 9));
+        assert_eq!(
+            (bounds.z, bounds.xmin, bounds.ymin, bounds.xmax, bounds.ymax),
+            (10, 486, 332, 488, 334)
+        );
+    }
+
+    #[test]
+    fn test_from_mercator_pixel() {
+        let nw_px = (486.0 * 256.0, 332.0 * 256.0).into();
+        let nw = LngLat::from_mercator_pixel(nw_px, 10, 256);
+        close_enough!(nw.0.x(), -9.140625, 1e-9);
+        close_enough!(nw.0.y(), 53.33087298301705, 1e-9);
+
+        let se = LngLat::from_mercator_pixel((487.0 * 256.0, 333.0 * 256.0).into(), 10, 256);
+        close_enough!(se.0.x(), -8.7890625, 1e-9);
+        close_enough!(se.0.y(), 53.12040528310657, 1e-9);
+
+        // Larger tile extent at a lower zoom covers the same pixel grid
+        let nw_4096 = LngLat::from_mercator_pixel(nw_px, 6, 4096);
+        close_enough!(nw_4096.0.x(), nw.0.x(), 1e-9);
+        close_enough!(nw_4096.0.y(), nw.0.y(), 1e-9);
+    }
+
+    // Worked example from https://wiki.openstreetmap.org/wiki/Slippy_map_tilenames
+    // (Hachiko Statue, zoom 18): xtile = 232798.930207, ytile = 103246.410442
+    #[test]
+    fn test_mercator_pixel_round_trip() {
+        let (lng, lat) = (139.7006793, 35.6590699);
+        let (xtile, ytile) = (232798.930207, 103246.410442);
+
+        let xy = LngLat::new(lng, lat).xy().unwrap();
+        assert_eq!(xy.tile(18), Tile::new(232798, 103246, 18));
+
+        let px = xy.to_mercator_pixel(18, 256);
+        close_enough!(px.x / 256.0, xtile, 1e-5);
+        close_enough!(px.y / 256.0, ytile, 1e-5);
+
+        let ll = LngLat::from_mercator_pixel((xtile * 256.0, ytile * 256.0).into(), 18, 256);
+        close_enough!(ll.0.x(), lng, 1e-6);
+        close_enough!(ll.0.y(), lat, 1e-6);
+    }
+
+    #[test]
+    fn test_tile_clamps_to_world_bounds() {
+        let xy = WebMercator(Point::new(ORIGIN_OFFSET + 1.0, -ORIGIN_OFFSET - 1.0));
+        assert_eq!(xy.tile(2), Tile::new(3, 3, 2));
+    }
+
+    // EPSG:3857 bounds are +/- 20037508.342789244 in both axes
+    #[test]
+    fn test_viewport_dimensions() {
+        let world = WebMercatorViewport::from_str("-180,-85.0511287798,180,85.0511287798").unwrap();
+        close_enough!(world.width(), 2.0 * 20037508.342789244, 1e-3);
+        close_enough!(world.height(), 2.0 * 20037508.342789244, 1e-3);
+
+        let tile_bounds = Tile::new(486, 332, 10).xy_bounds();
+        let viewport = WebMercatorViewport::from_str(
+            "-9.140625,53.12040528310657,-8.7890625,53.33087298301705",
+        )
+        .unwrap();
+        close_enough!(viewport.width(), tile_bounds.right - tile_bounds.left, 1e-3);
+        close_enough!(viewport.height(), tile_bounds.top - tile_bounds.bot, 1e-3);
     }
 
     #[test]
