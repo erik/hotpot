@@ -9,14 +9,14 @@ use anyhow::{Result, anyhow};
 use axum::Router;
 use axum::body::{Body, HttpBody};
 use axum::extract::Request;
-use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, RawQuery, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum_extra::TypedHeader;
 use axum_extra::headers::Authorization;
 use axum_extra::headers::authorization::Bearer;
+use axum_extra::{TypedHeader, headers};
 use rust_embed::Embed;
 use serde::{Deserialize, Deserializer};
 use time::Date;
@@ -85,6 +85,7 @@ impl Config {
                 .route("/", get(index))
                 .route("/static/{*path}", get(static_file))
                 .route("/tile/{z}/{x}/{y}", get(render_tile))
+                .route("/style.json", get(style_json))
                 .route("/api/activity-count", get(get_activity_count));
         }
 
@@ -194,6 +195,28 @@ pub fn run_blocking(addr: SocketAddr, db: Database, config: Config) -> Result<()
     let fut = run_async(addr, db, config);
     rt.block_on(fut)?;
     Ok(())
+}
+
+async fn style_json(
+    TypedHeader(host): TypedHeader<headers::Host>,
+    RawQuery(query): RawQuery,
+) -> impl IntoResponse {
+    let query = query.map(|q| format!("?{q}")).unwrap_or_default();
+
+    axum::Json(serde_json::json!({
+        "version": 8,
+        "sources": {
+            "hotpot": {
+                "type": "raster",
+                "tiles": [format!("http://{host}/tile/{{z}}/{{x}}/{{y}}{query}")],
+                "tileSize": 256,
+            },
+        },
+        "layers": [
+            {"id": "background", "type": "background", "paint": {"background-color": "#000"}},
+            {"id": "hotpot", "type": "raster", "source": "hotpot"},
+        ],
+    }))
 }
 
 async fn index(State(AppState { config, db, .. }): State<AppState>) -> impl IntoResponse {
