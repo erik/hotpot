@@ -5,6 +5,7 @@ use geo_types::Point;
 
 use crate::activity::MAX_POINT_DISTANCE;
 
+#[derive(Clone)]
 pub struct TrackPoint {
     pub point: Point,
     pub elevation: Option<f64>,
@@ -81,7 +82,7 @@ const ELEVATION_CHANGE_THRESHOLD: f64 = 2.0;
 
 /// Max time (seconds) between two GPS points before we consider it a pause in
 /// the recording
-const PAUSE_THRESHOLD_SECS: i64 = 60;
+pub const PAUSE_THRESHOLD_SECS: i64 = 60;
 
 /// Meters per second to kilometers per hour.
 pub const METERS_PER_SEC_TO_KMH: f64 = 3.6;
