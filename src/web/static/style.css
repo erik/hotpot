@@ -25,6 +25,19 @@
     --toolbar-inset: 0px;
 }
 
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+        --panel-bg: #18181b;
+        --input-bg: #27272a;
+        --border: #3f3f46;
+        --text-primary: #e4e4e7;
+        --text-muted: #b4b4bb;
+        --accent: #a1a1aa;
+        --error: #e5675a;
+    }
+}
+
 @supports (height: 100dvh) {
     :root {
         --toolbar-inset: calc(100vh - 100dvh);
@@ -84,12 +97,24 @@ body {
         0 0 0 1px rgb(0 0 0 / 0.06),
         0 1px 3px rgb(0 0 0 / 0.08),
         0 6px 20px rgb(0 0 0 / 0.12);
+
+    @media (prefers-color-scheme: dark) {
+        box-shadow:
+            0 0 0 1px var(--border),
+            0 6px 20px rgb(0 0 0 / 0.5);
+    }
+
     font-size: var(--text-sm);
     padding: 0.5rem;
     margin: 1rem;
     overflow: auto;
     z-index: 999;
     -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--transition);
+
+    &:has([aria-expanded="false"]:hover) {
+        background-color: var(--row-hover);
+    }
 
     .modal-link {
         color: var(--accent);
@@ -123,7 +148,6 @@ body {
         line-height: 1.5rem;
         white-space: nowrap;
         overflow-x: clip;
-        transition: padding var(--transition-fast) ease-out;
 
         #help-modal-link {
             margin-left: auto;
@@ -147,7 +171,6 @@ body {
             width: var(--icon-size);
             height: var(--icon-size);
             color: var(--text-muted);
-            transition: transform var(--transition-fast);
         }
     }
 
@@ -177,8 +200,6 @@ body {
     }
 
     .panel:has([aria-expanded="true"]) {
-        --header-pad: 0.5rem;
-
         width: 25rem;
 
         .panel-title,
@@ -186,10 +207,6 @@ body {
             opacity: 1;
             visibility: visible;
             transition: opacity var(--transition-fast);
-        }
-
-        .panel-toggle > svg {
-            transform: rotate(60deg);
         }
 
         .panel-body {
@@ -402,7 +419,11 @@ body {
 }
 
 .gradient-editor {
-    --checker: repeating-conic-gradient(var(--border) 0 25%, var(--input-bg) 0 50%) 0 0 / 0.5rem 0.5rem;
+    --checker: repeating-conic-gradient(
+            var(--border) 0 25%,
+            var(--input-bg) 0 50%
+        )
+        0 0 / 0.5rem 0.5rem;
     --bar-height: 0.75rem;
     --handle-size: 1.5rem;
     --handle-border: 2px;
@@ -413,7 +434,10 @@ body {
 
     .__track {
         position: relative;
-        height: calc(var(--bar-height) + var(--pointer-gap) + var(--pointer) + var(--handle-size));
+        height: calc(
+            var(--bar-height) + var(--pointer-gap) + var(--pointer) +
+                var(--handle-size)
+        );
         touch-action: none;
     }
 
@@ -600,6 +624,7 @@ body {
     position: fixed;
     top: 0;
     left: 0;
+    border: none;
     width: 100vw;
     height: 100vh;
     background-color: rgba(0, 0, 0, 0.6);
@@ -943,7 +968,11 @@ body {
             &.--error {
                 grid-template-columns: 30% 1fr;
                 gap: 0.5rem;
-                background-color: color-mix(in srgb, var(--error) 20%, transparent);
+                background-color: color-mix(
+                    in srgb,
+                    var(--error) 20%,
+                    transparent
+                );
 
                 .__file::before {
                     content: "❌ ";
@@ -985,7 +1014,11 @@ body {
         cursor: pointer;
 
         &:nth-child(even) {
-            background-color: color-mix(in srgb, var(--panel-bg) 60%, var(--input-bg));
+            background-color: color-mix(
+                in srgb,
+                var(--panel-bg) 60%,
+                var(--input-bg)
+            );
         }
 
         &:hover,
