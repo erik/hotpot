@@ -477,12 +477,16 @@ async fn render_tile(
         return StatusCode::NOT_FOUND.into_response();
     }
 
+    let tile = Tile { x, y: y_param.y, z };
+    if !tile.is_valid() {
+        return (StatusCode::BAD_REQUEST, "tile out of bounds").into_response();
+    }
+
     let etag = match check_etag(&db, &headers) {
         Ok(etag) => etag,
         Err(status) => return status.into_response(),
     };
 
-    let tile = Tile::new(x, y_param.y, z);
     let gradient = match style.gradient() {
         Ok(value) => value,
         Err(err) => return (StatusCode::BAD_REQUEST, err).into_response(),
@@ -580,10 +584,17 @@ async fn upload_activity(
         return (StatusCode::UNAUTHORIZED, "bad token");
     }
 
-    while let Some(field) = multipart.next_field().await.expect("to get form field") {
+    let mut have_file = false;
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(field)) => field,
+            Ok(None) => break,
+            Err(err) => return (err.status(), "invalid multipart request"),
+        };
         if field.name() != Some("file") {
             continue;
         }
+        have_file = true;
 
         let file_name = match field.file_name() {
             Some(f) => f.to_string(),
@@ -601,7 +612,10 @@ async fn upload_activity(
             comp
         );
 
-        let bytes = field.bytes().await.unwrap();
+        let bytes = match field.bytes().await {
+            Ok(bytes) => bytes,
+            Err(err) => return (err.status(), "invalid multipart request"),
+        };
         let reader = Cursor::new(bytes);
         let Ok(Some(activity)) = activity::read(reader, media_type, comp) else {
             return (StatusCode::UNPROCESSABLE_ENTITY, "couldn't read file");
@@ -616,6 +630,10 @@ async fn upload_activity(
             tracing::error!("failed to insert activity: {:?}", err);
             return (StatusCode::INTERNAL_SERVER_ERROR, "something went wrong");
         }
+    }
+
+    if !have_file {
+        return (StatusCode::BAD_REQUEST, "no file");
     }
 
     (StatusCode::OK, "activity added")
@@ -766,5 +784,52 @@ mod tests {
 
         let etag2 = response.headers().get(header::ETAG).unwrap().clone();
         assert_ne!(etag, etag2);
+    }
+
+    #[tokio::test]
+    async fn test_upload_malformed() {
+        let router: Router = Config {
+            cors: false,
+            upload_token: None,
+            routes: RouteConfig {
+                tiles: false,
+                strava_webhook: false,
+                strava_auth: false,
+                upload: true,
+                render: false,
+                fetch: false,
+                inspect: false,
+            },
+        }
+        .build_router(Database::memory().expect("db create"))
+        .unwrap();
+
+        let oversized_file = format!(
+            "--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.gpx\"\r\n\r\n{}\r\n--XX--\r\n",
+            "x".repeat(16 * 1024 * 1024)
+        );
+        let cases = [
+            (
+                "--XX\r\nContent-Disposition: form-data; name=\"other\"\r\n\r\nx\r\n--XX--\r\n".to_string(),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                "--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.gpx\"\r\n\r\npartial".to_string(),
+                StatusCode::BAD_REQUEST,
+            ),
+            (oversized_file, StatusCode::PAYLOAD_TOO_LARGE),
+        ];
+
+        for (body, expected_status) in cases {
+            let request = axum::http::Request::builder()
+                .method("POST")
+                .uri("/upload")
+                .header(header::CONTENT_TYPE, "multipart/form-data; boundary=XX")
+                .body(Body::from(body))
+                .expect("upload request");
+
+            let response = router.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), expected_status);
+        }
     }
 }
