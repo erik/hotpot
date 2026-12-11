@@ -1,7 +1,10 @@
 use std::backtrace::BacktraceStatus;
+use std::fmt::{Debug, Display};
 use std::fs::File;
 use std::io::{BufWriter, Write};
+use std::ops::RangeBounds;
 use std::path::PathBuf;
+use std::str::FromStr;
 
 use anyhow::{Result, anyhow};
 use clap::{Args, Parser, Subcommand};
@@ -85,7 +88,7 @@ struct ImportCmdArgs {
     reset: bool,
 
     /// Hide points within given distance (meters) of start/end of activity.
-    #[arg(short, long)]
+    #[arg(short, long, value_parser = clamped(0.0..))]
     trim: Option<f64>,
 
     /// Path to a CSV with additional activity metadata.
@@ -128,7 +131,7 @@ struct TileCmdArgs {
     gradient: Option<LinearGradient>,
 
     /// Width of output image in pixels.
-    #[arg(short, long, default_value = "1024")]
+    #[arg(short, long, default_value = "1024", value_parser = clamped(1u32..=(1 << 16)))]
     width: u32,
 
     /// Path to output image.
@@ -145,12 +148,12 @@ struct RenderCmdArgs {
     viewport: WebMercatorViewport,
 
     /// Width of output image in pixels.
-    #[arg(short, long, default_value = "2048")]
+    #[arg(short, long, default_value = "2048", value_parser = clamped(1u32..=(1 << 16)))]
     width: u32,
 
     /// Height of output image in pixels. If unset, will be derived from aspect
     /// ratio of given bounds.
-    #[arg(short = 'H', long)]
+    #[arg(short = 'H', long, value_parser = clamped(1u32..=(1 << 16)))]
     height: Option<u32>,
 
     /// Select activities before this date (YYYY-MM-DD).
@@ -240,7 +243,7 @@ struct StravaAuthCmdArgs {
 #[derive(Args)]
 struct FetchCmdArgs {
     /// Number of days to look back for new activities.
-    #[arg(short, long, default_value = "30", global = true)]
+    #[arg(short, long, default_value = "30",  global = true, value_parser = clamped(1u32..=3650))]
     lookback: u32,
 
     #[command(subcommand)]
@@ -278,7 +281,7 @@ enum MaskAction {
         latlng: LngLat,
 
         /// Radius in meters
-        #[arg(short, long, default_value = "500")]
+        #[arg(short, long, default_value = "500", value_parser = clamped(1.0..))]
         radius: f64,
     },
 
@@ -340,6 +343,23 @@ impl GlobalOpts {
         } else {
             Database::new(&self.db_path)
         }
+    }
+}
+
+fn clamped<T, R>(range: R) -> impl Fn(&str) -> Result<T, String> + Clone + Send + Sync + 'static
+where
+    T: FromStr<Err: Display> + PartialOrd + Into<f64> + Copy + Send + Sync + 'static,
+    R: RangeBounds<T> + Debug + Clone + Send + Sync + 'static,
+{
+    move |input| {
+        let value: T = input.parse().map_err(|err: T::Err| err.to_string())?;
+        if !value.into().is_finite() {
+            return Err("must be finite".to_string());
+        }
+        if !range.contains(&value) {
+            return Err(format!("must be in range {range:?}"));
+        }
+        Ok(value)
     }
 }
 
