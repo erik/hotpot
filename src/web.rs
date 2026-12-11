@@ -477,12 +477,16 @@ async fn render_tile(
         return StatusCode::NOT_FOUND.into_response();
     }
 
+    let tile = Tile { x, y: y_param.y, z };
+    if !tile.is_valid() {
+        return (StatusCode::BAD_REQUEST, "tile out of bounds").into_response();
+    }
+
     let etag = match check_etag(&db, &headers) {
         Ok(etag) => etag,
         Err(status) => return status.into_response(),
     };
 
-    let tile = Tile::new(x, y_param.y, z);
     let gradient = match style.gradient() {
         Ok(value) => value,
         Err(err) => return (StatusCode::BAD_REQUEST, err).into_response(),

@@ -352,11 +352,14 @@ impl LngLat {
 
 impl Tile {
     pub fn new(x: u32, y: u32, z: u8) -> Self {
-        let num_tiles = 1u32 << z;
-        debug_assert!(x < num_tiles);
-        debug_assert!(y < num_tiles);
+        let tile = Self { x, y, z };
+        debug_assert!(tile.is_valid());
+        tile
+    }
 
-        Self { x, y, z }
+    pub fn is_valid(&self) -> bool {
+        1u32.checked_shl(self.z.into())
+            .is_some_and(|num_tiles| self.x < num_tiles && self.y < num_tiles)
     }
 
     pub fn xy_bounds(&self) -> BBox {
@@ -415,8 +418,12 @@ impl FromStr for Tile {
         let z = parts[0].parse::<u8>().map_err(|_| "invalid z")?;
         let x = parts[1].parse::<u32>().map_err(|_| "invalid x")?;
         let y = parts[2].parse::<u32>().map_err(|_| "invalid y")?;
+        let tile = Tile { x, y, z };
+        if !tile.is_valid() {
+            return Err("tile out of bounds");
+        }
 
-        Ok(Tile::new(x, y, z))
+        Ok(tile)
     }
 }
 
@@ -503,6 +510,21 @@ mod tests {
         let tile = xy.tile(9);
 
         assert_eq!(tile, Tile::new(285, 193, 9));
+    }
+
+    #[test]
+    fn test_tile_bounds_validation() {
+        for valid in ["0/0/0", "3/7/7", "16/65535/65535", "31/2147483647/0"] {
+            assert!(valid.parse::<Tile>().is_ok(), "{valid}");
+        }
+
+        for invalid in ["0/1/0", "0/0/1", "3/8/0", "3/0/8", "32/0/0", "255/0/0"] {
+            assert_eq!(
+                invalid.parse::<Tile>(),
+                Err("tile out of bounds"),
+                "{invalid}"
+            );
+        }
     }
 
     #[test]
