@@ -24,6 +24,8 @@ use rusqlite::ToSql;
 use rusqlite::types::ToSqlOutput;
 use serde::{Deserialize, Deserializer};
 
+const MAX_EXPR_TERMS: usize = 32;
+
 #[derive(Debug, Clone)]
 pub struct PropertyFilter {
     expr: FilterExpr,
@@ -157,6 +159,7 @@ impl ToSql for Value {
 struct FilterParser<'a> {
     chars: Chars<'a>,
     pos: usize,
+    terms: usize,
 }
 
 impl<'a> FilterParser<'a> {
@@ -164,6 +167,7 @@ impl<'a> FilterParser<'a> {
         FilterParser {
             chars: input.chars(),
             pos: 0,
+            terms: 0,
         }
     }
 
@@ -190,6 +194,14 @@ impl<'a> FilterParser<'a> {
     }
 
     fn read_unary(&mut self) -> Result<FilterExpr> {
+        self.terms += 1;
+        if self.terms > MAX_EXPR_TERMS {
+            anyhow::bail!(
+                "hit expression recursion limit (at {:?})",
+                self.peek().unwrap_or_default()
+            )
+        }
+
         self.skip_whitespace();
 
         if self.consume("!") {
@@ -421,6 +433,10 @@ impl<'de> Deserialize<'de> for PropertyFilter {
 mod tests {
     use super::*;
 
+    fn nested(open: &str, mid: &str, n: usize) -> String {
+        format!("{}{mid}{}", open.repeat(n), ")".repeat(n))
+    }
+
     #[test]
     fn test_invalid_filters() {
         let filters = [
@@ -437,9 +453,14 @@ mod tests {
             "k in []",
             "k in [1 2]",
             "x=y&&",
+            &["a=1"; MAX_EXPR_TERMS + 1].join(" && "),
+            &["a=1"; MAX_EXPR_TERMS + 1].join(" || "),
+            &nested("(", "a=1", MAX_EXPR_TERMS),
+            &nested("(", "", MAX_EXPR_TERMS),
+            &nested("!(", "a=1", MAX_EXPR_TERMS),
         ];
 
-        for &f in filters.iter() {
+        for f in filters.iter() {
             FilterExpr::parse(f).expect_err(f);
         }
     }
@@ -474,11 +495,14 @@ mod tests {
             // negations
             "!(key = value)",
             "!(a = 1 && b = 2)",
+            // Up to the term limit
+            &["a=1"; MAX_EXPR_TERMS].join(" && "),
+            &nested("!(", "a=1", MAX_EXPR_TERMS - 1),
         ];
 
         // Just check if they parse, assertions about the AST shape are
         // implicitly tested by the SQL generation tests below
-        for &filter in valid_filters.iter() {
+        for filter in valid_filters.iter() {
             FilterExpr::parse(filter).expect(filter);
         }
     }
