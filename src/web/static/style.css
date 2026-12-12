@@ -715,6 +715,33 @@ body {
     padding: 0.125rem 0.25rem;
 }
 
+.modal .property-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+
+    .__search {
+        width: 14rem;
+        min-width: 0;
+        outline: none;
+        background: var(--input-bg);
+        color: var(--text-primary);
+        font-family: var(--font-ui);
+        font-size: var(--text-sm);
+        font-weight: normal;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 0.25rem 0.5rem;
+        transition: border-color var(--transition);
+
+        &:hover,
+        &:focus {
+            border-color: var(--accent);
+        }
+    }
+}
+
 .modal .property-table {
     width: 100%;
 

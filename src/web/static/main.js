@@ -802,22 +802,33 @@ class UploadButton {
 }
 
 function createPropertyModal(props) {
-  const { div, span } = livewire.html;
+  const { div, span, input } = livewire.html;
 
   const fmt = new Intl.NumberFormat();
 
   // null = alphabetical by key; "desc" / "asc" = by count
-  const table = livewire.state({ order: null });
+  const table = livewire.state({ order: null, query: "" });
+
+  const search = input({
+    class: "__search",
+    type: "search",
+    placeholder: "Search properties",
+    oninput: (ev) => {
+      table.query = ev.target.value.trim().toLowerCase();
+    },
+  });
 
   const renderRows = () => {
-    const { order } = table;
-    const sorted = Object.entries(props).sort((a, b) =>
-      order === "asc"
-        ? a[1].count - b[1].count
-        : order === "desc"
-          ? b[1].count - a[1].count
-          : a[0].localeCompare(b[0]),
-    );
+    const { order, query } = table;
+    const sorted = Object.entries(props)
+      .filter(([key]) => key.toLowerCase().includes(query))
+      .sort((a, b) =>
+        order === "asc"
+          ? a[1].count - b[1].count
+          : order === "desc"
+            ? b[1].count - a[1].count
+            : a[0].localeCompare(b[0]),
+      );
 
     return sorted.map(([key, { count, types }]) =>
       div({ class: "__row" }, [
@@ -832,7 +843,10 @@ function createPropertyModal(props) {
   };
 
   createModal(
-    "Filterable Properties",
+    div({ class: "property-modal-header" }, [
+      span({}, "Filterable Properties"),
+      search,
+    ]),
     div({ class: "property-table" }, [
       div({ class: "__header __row" }, [
         div({}, "Key"),
@@ -857,6 +871,7 @@ function createPropertyModal(props) {
       div({ class: "__body" }, renderRows),
     ]),
   );
+  search.focus();
 }
 
 // No string escape, make sure it's trusted
