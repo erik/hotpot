@@ -364,8 +364,8 @@ function createModal(header, body) {
 }
 
 class ExportButton {
-  constructor(options) {
-    this.options = options;
+  constructor(queryString) {
+    this.queryString = queryString;
     this.selection = livewire.state({ hintVisible: false });
   }
 
@@ -386,21 +386,33 @@ class ExportButton {
       ),
     );
 
-    return div(
+    this.button = button(
       {
-        class: "maplibregl-ctrl maplibregl-ctrl-group",
-        oncontextmenu: (ev) => ev.preventDefault(),
+        title: "Export image",
         onclick: () => (this.cancel ? this.cancel() : this.onClick(map)),
       },
-      button(
-        { title: "Export image" },
-        unsafeHTML`
+      unsafeHTML`
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display: block; margin: auto">
           <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.3l1.5-2h5.4l1.5 2h2.3A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" />
           <circle cx="12" cy="13" r="3.25" />
         </svg>`,
-      ),
     );
+
+    return div(
+      {
+        class: "maplibregl-ctrl maplibregl-ctrl-group",
+        oncontextmenu: (ev) => ev.preventDefault(),
+      },
+      this.button,
+    );
+  }
+
+  setDisabled(disabled) {
+    this.cancel?.();
+    this.button.disabled = disabled;
+    this.button.title = disabled
+      ? "Export is unavailable with multiple layers"
+      : "Export image";
   }
 
   onClick(map) {
@@ -537,7 +549,7 @@ class ExportButton {
           : [Math.round(2000 / aspectRatio), 2000];
 
       const qs = encodeQueryString({ bounds: bbox, width, height });
-      const renderUrl = `/render?${qs}&${this.options.$queryString}`;
+      const renderUrl = `/render?${qs}&${this.queryString()}`;
       // Mobile browsers may block the popup since pointerup isn't always a user gesture
       if (!window.open(renderUrl, "_blank")) {
         window.location.assign(renderUrl);
@@ -575,9 +587,9 @@ function activityStats(props) {
 }
 
 class ActivityInspector {
-  constructor(map, options) {
+  constructor(map, getQueryString) {
     this.map = map;
-    this.options = options;
+    this.getQueryString = getQueryString;
     this.data = EMPTY_COLLECTION;
     this.popup = null;
     this.highlight = livewire.state({
@@ -588,7 +600,6 @@ class ActivityInspector {
     this.request = null;
 
     map.on("click", (ev) => this.inspect(ev.lngLat, ev.point));
-    options.listen(["$queryString"], () => this.clear());
     this.highlight.listen(["$activeId"], () => this.updateHighlight());
   }
 
@@ -657,6 +668,8 @@ class ActivityInspector {
 
   async inspect(lngLat, point) {
     this.clear();
+    const layerQueryString = this.getQueryString();
+    if (layerQueryString == null) return;
     const request = new AbortController();
     this.request = request;
 
@@ -676,7 +689,7 @@ class ActivityInspector {
     let data = EMPTY_COLLECTION;
     try {
       const res = await fetch(
-        `/api/activities/inspect?${qs}&${this.options.$queryString}`,
+        `/api/activities/inspect?${qs}&${layerQueryString}`,
         { signal: request.signal },
       );
 
@@ -790,11 +803,10 @@ class UploadButton {
       button(
         { title: "Add activity files" },
         unsafeHTML`
-        <svg viewBox="0 0 100 100" fill="none">
-            <path d="M62.75 18H49.5H31C26.5817 18 23 21.5817 23 26V74C23 78.4183 26.5817 82 31 82H68C72.4183 82 76 78.4183 76 74V50C76 50 76 50 76 50C76 50 76 40.2484 76 34" stroke="black" stroke-width="8"/>
-            <path d="M62.5 18L76 34" stroke="black" stroke-width="8" stroke-linecap="round"/>
-            <path d="M62 18V27.5V28C62 31.3137 64.6863 34 68 34V34H72.0625H76" stroke="black" stroke-width="8" stroke-linecap="round"/>
-            <path d="M48 62C48 63.1046 48.8954 64 50 64C51.1046 64 52 63.1046 52 62H48ZM51.4142 36.5858C50.6332 35.8047 49.3668 35.8047 48.5858 36.5858L35.8579 49.3137C35.0768 50.0948 35.0768 51.3611 35.8579 52.1421C36.6389 52.9232 37.9052 52.9232 38.6863 52.1421L50 40.8284L61.3137 52.1421C62.0948 52.9232 63.3611 52.9232 64.1421 52.1421C64.9232 51.3611 64.9232 50.0948 64.1421 49.3137L51.4142 36.5858ZM52 62L52 38H48L48 62H52Z" fill="black"/>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display: block; margin: auto">
+          <path d="M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8z" />
+          <path d="M14 3.5V7a1 1 0 0 0 1 1h3.5" />
+          <path d="M12 17.5v-7M9.25 13.25 12 10.5l2.75 2.75" />
         </svg>`,
       ),
     );
@@ -906,7 +918,7 @@ function createHelpModal() {
         tabs.map(({ label }, i) =>
           button(
             {
-              class: activeClass("help-tab-btn", i),
+              class: activeClass("help-tab-btn tab", i),
               onclick: () => {
                 help.activeTab = i;
               },
@@ -1072,14 +1084,6 @@ function basemapHelpContent() {
       has a large list of (mostly) freely available tile layers, although some
       may require an API key.
     </p>
-
-    <p>
-      This is also a tile server, which means you can render two separate
-      heatmaps on top of each other. For example, set the date filters to select
-      last year's activities with one gradient, copy the formatted tile URL as
-      the basemap, then set the date filters to select this year's activities
-      with a different gradient.
-    </p>
   </div>`;
 }
 
@@ -1214,10 +1218,19 @@ class GradientEditor {
 
     this.element = div({ class: "gradient-editor" }, [this.track, this.panel]);
 
-    document.addEventListener("pointerdown", (ev) => {
-      if (this.activeStop && !this.element.contains(ev.target))
-        this.select(null);
-    });
+    this.listeners = new AbortController();
+    document.addEventListener(
+      "pointerdown",
+      (ev) => {
+        if (this.activeStop && !this.element.contains(ev.target))
+          this.select(null);
+      },
+      { signal: this.listeners.signal },
+    );
+  }
+
+  destroy() {
+    this.listeners.abort();
   }
 
   setValue(str) {

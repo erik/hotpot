@@ -111,33 +111,38 @@ function setUrlHashParameters(params) {
   window.history.replaceState(null, "", "#" + parts.filter(Boolean).join("&"));
 }
 
-function syncUrlHash(options) {
-  const urlHashKeys = Object.keys(options).filter((k) => !k.startsWith("$"));
-  options.listen(urlHashKeys, (state) => {
-    setUrlHashParameters(
-      Object.fromEntries(urlHashKeys.map((k) => [k, state[k]])),
-    );
-  });
+// Base layer keys are unprefixed (keeps old links working), overlays are "1.filter", "2.filter", ...
+const MAX_LAYERS = 5;
+const LAYER_KEYS = ["before", "after", "filter", "color", "gradient"];
+
+function parseUrlHash() {
+  const global = {};
+  const layers = [{}];
+  for (const [key, value] of Object.entries(getUrlHashParameters())) {
+    const [, index = 0, name] = /^(?:(\d+)\.)?(.*)$/.exec(key);
+    if (LAYER_KEYS.includes(name)) (layers[index] ??= {})[name] = value;
+    else global[key] = value;
+  }
+  return { global, layers: layers.filter(Boolean).slice(0, MAX_LAYERS) };
 }
 
-function createOptions(params, gradientPresets, gradientsByName) {
-  const stops = parseGradient(params.gradient);
+function writeHash() {
+  const keys = Object.keys(options).filter((k) => !k.startsWith("$"));
+  setUrlHashParameters(
+    Object.fromEntries([
+      ...keys.map((k) => [k, options[k]]),
+      ...ui.layers.flatMap((layer, i) =>
+        LAYER_KEYS.map((k) => [i ? `${i}.${k}` : k, layer.state[k]]),
+      ),
+    ]),
+  );
+}
 
-  const color = stops
-    ? null
-    : (gradientsByName[params.color] ?? gradientPresets[0]).name;
-  const gradient =
-    stops && formatGradient(stops.toSorted((a, b) => a.value - b.value));
-
+function createOptions(params) {
   return livewire.state({
-    before: params.before ?? null,
-    after: params.after ?? null,
     size: params.size ?? "512",
     basemap: params.basemap ?? "dark",
-    filter: params.filter ?? null,
     rasterUrl: params.rasterUrl ?? null,
-    color,
-    gradient,
 
     $rasterUrl: ({ basemap, rasterUrl }) =>
       basemap === "raster"
@@ -149,6 +154,25 @@ function createOptions(params, gradientPresets, gradientsByName) {
         : null,
 
     $styleUrl: ({ basemap, $rasterUrl }) => basemapStyle(basemap, $rasterUrl),
+  });
+}
+
+function createLayerState(params) {
+  const stops = parseGradient(params.gradient);
+
+  const color = stops
+    ? null
+    : (gradientsByName[params.color] ?? GRADIENT_PRESETS[0]).name;
+  const gradient =
+    stops && formatGradient(stops.toSorted((a, b) => a.value - b.value));
+
+  return livewire.state({
+    before: params.before ?? null,
+    after: params.after ?? null,
+    filter: params.filter ?? null,
+    color,
+    gradient,
+
     $stops: ({ color, gradient }) => gradient ?? gradientsByName[color].stops,
     $queryString: ({ before, after, filter, color, gradient }) =>
       encodeQueryString({ before, after, filter, color, gradient }),
@@ -156,62 +180,111 @@ function createOptions(params, gradientPresets, gradientsByName) {
   });
 }
 
-function createMap(container, options) {
-  const map = new maplibregl.Map({
-    container,
-    center: [0, 0],
-    hash: "map",
+let nextLayerId = 0;
+
+function addLayer(params) {
+  const state = createLayerState(params);
+  const editor = new GradientEditor((gradient) => {
+    state.gradient = gradient;
+    state.color = null;
   });
-  const inspector = INSPECT_ENABLED
-    ? new ActivityInspector(map, options)
-    : null;
-
-  map.addControl(new maplibregl.NavigationControl());
-  UPLOADS_ENABLED && map.addControl(new UploadButton(), "top-right");
-  RENDER_ENABLED && map.addControl(new ExportButton(options), "top-right");
-
-  const updateTileSource = () => {
-    if (typeof map.getSource("hotpot") !== "undefined") {
-      map.removeLayer("hotpot");
-      map.removeSource("hotpot");
-    }
-
-    map
-      .addSource("hotpot", {
-        type: "raster",
-        tiles: [options.$tileUrl],
-        tileSize: +options.size,
-        minzoom: 0,
-        maxzoom: 16,
-      })
-      .addLayer({
-        id: "hotpot",
-        type: "raster",
-        source: "hotpot",
-      });
-
-    inspector?.addLayers();
+  const id = nextLayerId++;
+  const layer = {
+    id,
+    mapId: `hotpot-${id}`,
+    state,
+    status: livewire.state({
+      activityCount: null,
+      warnings: null,
+      visible: true,
+    }),
+    editor,
   };
+  layer.pane = layerPane(layer, options, ui);
+  ui.layers = [...ui.layers, layer];
 
-  options.listen(["$styleUrl", "$tileUrl", "size"], ({ $styleUrl }) => {
-    map.setStyle($styleUrl);
-    map.once("styledata", updateTileSource);
-  });
+  state
+    .listen(["$stops"], ({ $stops }) => editor.setValue($stops))
+    .listen(["$tileUrl"], ({ $tileUrl }) => {
+      if (!styleReady || !ui.layers.includes(layer)) return;
+      const source = map.getSource(layer.mapId);
+      source ? source.setTiles([$tileUrl]) : addMapLayer(layer);
+    })
+    .listen(["$queryString"], () => {
+      if (layer === ui.activeLayer) inspector?.clear();
+    })
+    .listen(LAYER_KEYS, writeHash);
+  watchActivityCount(state, layer.status);
+
+  return layer;
 }
 
-function renderSettingsOverlay(options, gradientPresets, gradientsByName) {
-  const ui = livewire.state({
-    settingsOpen: false,
-    activityCount: null,
-    warnings: null,
-    copied: null,
-    basemapModified: false,
-  });
-  const resetCopied = debounce(() => (ui.copied = null), 1500);
-  ui.listen(["copied"], ({ copied }) => copied && resetCopied());
-  watchActivityCount(options, ui);
+function removeLayer(layer) {
+  ui.layers = ui.layers.filter((l) => l !== layer);
+  layer.editor.destroy();
+  if (styleReady) {
+    map.removeLayer(layer.mapId);
+    map.removeSource(layer.mapId);
+  }
+  if (ui.activeLayer === layer) ui.activeLayer = ui.layers.at(-1);
+  if (ui.layers.length === 1 && !ui.layers[0].status.visible)
+    toggleLayerVisibility(ui.layers[0]);
+}
 
-  return div({ id: "map-overlay" }, [
+function toggleLayerVisibility(layer) {
+  layer.status.visible = !layer.status.visible;
+  if (layer === ui.activeLayer) inspector?.clear();
+  if (styleReady) {
+    map.setLayoutProperty(
+      layer.mapId,
+      "visibility",
+      layer.status.visible ? "visible" : "none",
+    );
+  }
+}
+
+function updateMapTileSources() {
+  for (const { id } of map.getStyle().layers) {
+    if (!id.startsWith("hotpot-")) continue;
+    map.removeLayer(id);
+    map.removeSource(id);
+  }
+
+  ui.layers.forEach(addMapLayer);
+  inspector?.addLayers();
+}
+
+function addMapLayer({ state, status, mapId }) {
+  map
+    .addSource(mapId, {
+      type: "raster",
+      tiles: [state.$tileUrl],
+      tileSize: +options.size,
+      minzoom: 0,
+      maxzoom: 16,
+    })
+    .addLayer(
+      {
+        id: mapId,
+        type: "raster",
+        source: mapId,
+        layout: { visibility: status.visible ? "visible" : "none" },
+      },
+      map.getLayer("selection") ? "selection" : undefined,
+    );
+}
+
+function renderSettingsOverlay(options, ui) {
+  const tabs = layerTabs(ui);
+  const globalSettings = fieldset({}, [
+    basemapRow(options, ui),
+    rasterUrlRow(options),
+    tileSizeRow(options),
+  ]);
+
+  const overlayClass = () => (ui.settingsOpen ? "open" : null);
+
+  return div({ id: "map-overlay", class: overlayClass }, [
     div({ class: "panel" }, [
       panelHeader(ui),
       div(
@@ -221,38 +294,32 @@ function renderSettingsOverlay(options, gradientPresets, gradientsByName) {
           inert: () => !ui.settingsOpen,
         },
         div({ class: "panel-body-inner" }, [
-          form({ class: "settings" }, [
-            fieldset({}, [
-              dateRow(options, "after", "Start Date"),
-              dateRow(options, "before", "End Date"),
-              filterRow(options, ui),
-            ]),
-            fieldset({}, [
-              gradientRow(options, ui, gradientPresets, gradientsByName),
-              basemapRow(options, ui),
-              rasterUrlRow(options),
-              tileSizeRow(options),
-              tileUrlRow(options, ui),
-            ]),
+          form({ class: "settings" }, () => [
+            tabs,
+            ...ui.layers.map((layer) => layer.pane),
+            globalSettings,
           ]),
-          div({ id: "warnings-container" }, () => ui.warnings),
+          div(
+            { id: "warnings-container" },
+            () => ui.activeLayer.status.warnings,
+          ),
         ]),
       ),
     ]),
   ]);
 }
 
-function watchActivityCount(options, ui) {
-  options.listen(["$queryString"], async ({ $queryString }) => {
-    const [status, text] = await fetch(`/api/activity-count?${$queryString}`)
+function watchActivityCount(state, status) {
+  state.listen(["$queryString"], async ({ $queryString }) => {
+    const [code, text] = await fetch(`/api/activity-count?${$queryString}`)
       .then(async (res) => [res.status, await res.text()])
       .catch((err) => [500, err.toString()]);
 
-    if (status < 300) {
-      ui.activityCount = text;
-      ui.warnings = null;
+    if (code < 300) {
+      status.activityCount = text;
+      status.warnings = null;
     } else {
-      ui.warnings = text;
+      status.warnings = text;
     }
   });
 }
@@ -263,19 +330,18 @@ function panelHeader(ui) {
       {
         type: "button",
         class: "panel-toggle",
-        "aria-expanded": () => String(ui.settingsOpen),
-        "aria-controls": "settings-body",
         onclick: () => {
           ui.settingsOpen = !ui.settingsOpen;
         },
       },
       [
-        unsafeHTML`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>`,
+        unsafeHTML`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h8M16 6h4M4 12h2M10 12h10M4 18h10M18 18h2" /><circle cx="14" cy="6" r="2" /><circle cx="8" cy="12" r="2" /><circle cx="16" cy="18" r="2" /></svg>`,
         span({ class: "panel-title" }, "Settings"),
       ],
     ),
-    span(
+    button(
       {
+        type: "button",
         id: "help-modal-link",
         class: "modal-link",
         onclick: () => createHelpModal(),
@@ -285,33 +351,177 @@ function panelHeader(ui) {
   ]);
 }
 
-function dateRow(options, key, text) {
+function layerTabs(ui) {
+  const view = livewire.state({ dragged: null });
+  const single = () => ui.layers.length === 1;
+
+  const copyTileUrl = async () => {
+    const url =
+      window.location.origin +
+      ui.activeLayer.state.$tileUrl.replace("{ratio}", "");
+    if (navigator.share) {
+      await navigator.share({ url });
+    } else {
+      await navigator.clipboard.writeText(url);
+    }
+    ui.copied = "tileUrl";
+  };
+
+  const addButton = button(
+    {
+      type: "button",
+      class: "__add",
+      title: "Add layer",
+      hidden: () => ui.layers.length >= MAX_LAYERS,
+      onclick: () => {
+        ui.activeLayer = addLayer({ color: "glacier" });
+      },
+    },
+    "+",
+  );
+
+  const copyButton = button(
+    {
+      type: "button",
+      class: "__copy-url",
+      title: "Copy the selected layer's XYZ tile URL for use in QGIS, JOSM, etc.",
+      onclick: copyTileUrl,
+    },
+    () => (ui.copied === "tileUrl" ? "Copied!" : "Copy tile URL"),
+  );
+
+  const startDrag = (ev, layer) => {
+    // left click drag only
+    if (ev.button !== 0) return;
+    const tabs = ev.currentTarget.parentElement;
+    const { pointerId, clientX: startX } = ev;
+
+    const onMove = (ev) => {
+      if (ev.pointerId !== pointerId) return;
+      // 3px threshold for detecting drags
+      if (!view.dragged && Math.abs(ev.clientX - startX) <= 3) return;
+
+      view.dragged = layer;
+      const index = ui.layers.filter((l, i) => {
+        const rect = tabs.children[i].getBoundingClientRect();
+        return l !== layer && rect.left + rect.width / 2 < ev.clientX;
+      }).length;
+
+      if (ui.layers[index] !== layer)
+        ui.layers = ui.layers
+          .filter((l) => l !== layer)
+          .toSpliced(index, 0, layer);
+    };
+
+    const drag = new AbortController();
+    const onUp = (ev) => {
+      if (ev.pointerId !== pointerId) return;
+      drag.abort();
+      view.dragged = null;
+    };
+
+    const opts = { signal: drag.signal };
+    document.addEventListener("pointermove", onMove, opts);
+    document.addEventListener("pointerup", onUp, opts);
+    document.addEventListener("pointercancel", onUp, opts);
+  };
+
+  return div({ class: "layer-tabs" }, () => [
+    ...ui.layers.map((layer, index) =>
+      div(
+        {
+          class: () =>
+            [
+              "__tab tab",
+              ui.activeLayer === layer && "--active",
+              view.dragged === layer && "--dragging",
+            ]
+              .filter((it) => !!it)
+              .join(" "),
+          onpointerdown: (ev) => startDrag(ev, layer),
+        },
+        [
+          button(
+            {
+              type: "button",
+              class: "__visibility",
+              hidden: single,
+              title: () => (layer.status.visible ? "Hide layer" : "Show layer"),
+              onclick: () => toggleLayerVisibility(layer),
+            },
+            () =>
+              unsafeHTML`<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" /><circle cx="8" cy="8" r="2" />${layer.status.visible ? "" : '<path d="M2.5 2.5l11 11" />'}</svg>`,
+          ),
+          button(
+            {
+              type: "button",
+              onclick: () => {
+                ui.activeLayer = layer;
+              },
+            },
+            `Layer ${index + 1}`,
+          ),
+          button(
+            {
+              type: "button",
+              class: "__remove",
+              title: "Remove layer",
+              hidden: single,
+              onclick: () => removeLayer(layer),
+            },
+            "×",
+          ),
+        ],
+      ),
+    ),
+    addButton,
+    copyButton,
+  ]);
+}
+
+function layerPane(layer, options, ui) {
+  return fieldset(
+    { class: "layer-pane", hidden: () => ui.activeLayer !== layer },
+    [
+      dateRow(layer, "after", "Start Date"),
+      dateRow(layer, "before", "End Date"),
+      filterRow(layer),
+      gradientRow(layer, options, ui),
+    ],
+  );
+}
+
+function dateRow({ id, state }, key, text) {
   return div({ class: "form-row" }, [
-    label({ for: key }, text),
+    label({ for: `${key}-${id}` }, text),
     input({
       type: "date",
       name: key,
-      id: key,
-      value: options[key],
-      oninput: (ev) => (options[key] = ev.target.value),
+      id: `${key}-${id}`,
+      value: state[key],
+      oninput: (ev) => (state[key] = ev.target.value),
     }),
   ]);
 }
 
-function filterRow(options, ui) {
+function filterRow({ id, state, status }) {
   return div({ class: "form-row --top" }, [
-    label({ for: "filter" }, "Filter"),
+    label({ for: `filter-${id}` }, "Filter"),
     textarea({
       name: "filter",
-      id: "filter",
+      id: `filter-${id}`,
       placeholder: "e.g. elevation_gain > 1000",
-      value: options.filter,
-      oninput: debounce((ev) => (options.filter = ev.target.value)),
+      value: state.filter,
+      oninput: debounce((ev) => (state.filter = ev.target.value)),
     }),
     div({ class: "activity-count-row" }, [
-      span({}, () => ui.activityCount && `${ui.activityCount} activities`),
       span(
+        {},
+        () => status.activityCount && `${status.activityCount} activities`,
+      ),
+      button(
         {
+          type: "button",
           class: "modal-link",
           onclick: () => createPropertyModal(ACTIVITY_PROPERTIES),
         },
@@ -321,25 +531,19 @@ function filterRow(options, ui) {
   ]);
 }
 
-function gradientRow(options, ui, gradientPresets, gradientsByName) {
-  const editor = new GradientEditor((gradient) => {
-    options.gradient = gradient;
-    options.color = null;
-  });
-  options.listen(["$stops"], ({ $stops }) => editor.setValue($stops));
-
+function gradientRow({ id, state, editor }, options, ui) {
   const onPresetChange = (ev) => {
-    options.color = ev.target.value;
-    options.gradient = null;
-    if (!ui.basemapModified) {
-      const { theme } = gradientsByName[options.color];
+    state.color = ev.target.value;
+    state.gradient = null;
+    if (!ui.basemapModified && ui.layers.length === 1) {
+      const { theme } = gradientsByName[state.color];
       options.basemap = basemapForTheme(options.basemap, theme);
     }
   };
 
   const copyGradient = async () => {
-    await navigator.clipboard.writeText(options.$stops);
-    ui.copied = "gradient";
+    await navigator.clipboard.writeText(state.$stops);
+    ui.copied = `gradient-${id}`;
   };
 
   // "blue-red" => "Blue/Red"
@@ -352,14 +556,15 @@ function gradientRow(options, ui, gradientPresets, gradientsByName) {
 
   return div({ class: "form-row" }, [
     div({ class: "field-label" }, [
-      label({ for: "preset-select" }, "Gradient"),
+      label({ for: `preset-select-${id}` }, "Gradient"),
       button(
         {
           type: "button",
           class: () =>
-            ui.copied === "gradient" ? "icon-button --copied" : "icon-button",
+            ui.copied === `gradient-${id}`
+              ? "icon-button --copied"
+              : "icon-button",
           title: "Copy gradient",
-          "aria-label": "Copy gradient",
           onclick: copyGradient,
         },
         unsafeHTML`
@@ -369,18 +574,18 @@ function gradientRow(options, ui, gradientPresets, gradientsByName) {
     ]),
     select(
       {
-        id: "preset-select",
+        id: `preset-select-${id}`,
         onchange: onPresetChange,
-        value: () => options.color ?? "custom",
+        value: () => state.color ?? "custom",
       },
       [
         option({ value: "custom", disabled: true, hidden: true }, "Custom"),
         ...BASEMAP_GROUPS.map(({ theme, label }) =>
           optgroup(
             { label },
-            gradientPresets
-              .filter((p) => p.theme === theme)
-              .map((p) => option({ value: p.name }, presetLabel(p.name))),
+            GRADIENT_PRESETS.filter((p) => p.theme === theme).map((p) =>
+              option({ value: p.name }, presetLabel(p.name)),
+            ),
           ),
         ),
       ],
@@ -446,25 +651,6 @@ function tileSizeRow(options) {
   ]);
 }
 
-function tileUrlRow(options, ui) {
-  const copyTileUrl = async () => {
-    const url = window.location.origin + options.$tileUrl;
-    if (navigator.share) {
-      await navigator.share({ url });
-    } else {
-      await navigator.clipboard.writeText(url);
-    }
-    ui.copied = "tileUrl";
-  };
-
-  return div({ class: "form-row" }, [
-    label({}, "Tile URL"),
-    div({ id: "tile-url", title: "Click to copy", onclick: copyTileUrl }, () =>
-      ui.copied === "tileUrl" ? "Copied!" : options.$tileUrl,
-    ),
-  ]);
-}
-
 // Return matching (same position) basemap when switching from dark -> light (or
 // vice versa)
 function basemapForTheme(currentBase, newTheme) {
@@ -481,15 +667,76 @@ function basemapForTheme(currentBase, newTheme) {
 const gradientsByName = Object.fromEntries(
   GRADIENT_PRESETS.map((p) => [p.name, p]),
 );
-const options = createOptions(
-  getUrlHashParameters(),
-  GRADIENT_PRESETS,
-  gradientsByName,
-);
+const urlParams = parseUrlHash();
+const options = createOptions(urlParams.global);
 
-createMap("map", options);
-syncUrlHash(options);
+const ui = livewire.state({
+  settingsOpen: false,
+  copied: null,
+  basemapModified: false,
+  layers: [],
+  activeLayer: null,
+});
+const resetCopied = debounce(() => (ui.copied = null), 1500);
+ui.listen(["copied"], ({ copied }) => copied && resetCopied());
 
-document.body.append(
-  renderSettingsOverlay(options, GRADIENT_PRESETS, gradientsByName),
+const map = new maplibregl.Map({
+  container: "map",
+  center: [0, 0],
+  hash: "map",
+});
+const inspector = INSPECT_ENABLED
+  ? new ActivityInspector(map, () =>
+      ui.activeLayer.status.visible ? ui.activeLayer.state.$queryString : null,
+    )
+  : null;
+let styleReady = false;
+
+urlParams.layers.forEach((params) => addLayer(params));
+ui.activeLayer = ui.layers[0];
+
+document.body.append(renderSettingsOverlay(options, ui));
+
+map.addControl(new maplibregl.NavigationControl());
+UPLOADS_ENABLED && map.addControl(new UploadButton(), "top-right");
+const exportButton = RENDER_ENABLED
+  ? new ExportButton(() => ui.layers[0].state.$queryString)
+  : null;
+exportButton && map.addControl(exportButton, "top-right");
+
+options
+  .listen(["$styleUrl", "size"], ({ $styleUrl }) => {
+    styleReady = false;
+    map.setStyle($styleUrl);
+    map.once("styledata", () => {
+      styleReady = true;
+      updateMapTileSources();
+    });
+  })
+  .listen(
+    Object.keys(options).filter((k) => !k.startsWith("$")),
+    writeHash,
+  );
+
+ui.listen(["activeLayer"], () => inspector?.clear()).listen(["layers"], () => {
+  if (styleReady) {
+    const beforeId = map.getLayer("selection") ? "selection" : undefined;
+    ui.layers.forEach(({ mapId }) => map.moveLayer(mapId, beforeId));
+  }
+  inspector?.clear();
+  exportButton?.setDisabled(ui.layers.length > 1);
+  writeHash();
+});
+
+// On mobile, close settings panel on map click
+map.getContainer().addEventListener(
+  "click",
+  (ev) => {
+    if (!matchMedia("(pointer: coarse)").matches) return;
+    if (!ui.settingsOpen) return;
+    if (!map.getCanvasContainer().contains(ev.target)) return;
+    ev.stopPropagation();
+    ui.settingsOpen = false;
+  },
+  { capture: true },
 );
