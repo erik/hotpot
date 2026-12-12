@@ -286,10 +286,14 @@ pub fn encode_line(line: &LineString<f64>) -> Result<Vec<u8>> {
 }
 
 pub fn decode_line(bytes: &[u8]) -> impl Iterator<Item = Coord<u32>> + '_ {
-    bytes.chunks_exact(size_of::<u16>() * 2).map(|c| Coord {
-        x: u16::from_le_bytes([c[0], c[1]]) as u32,
-        y: u16::from_le_bytes([c[2], c[3]]) as u32,
-    })
+    bytes
+        .as_chunks::<{ size_of::<u16>() * 2 }>()
+        .0
+        .iter()
+        .map(|c| Coord {
+            x: u16::from_le_bytes([c[0], c[1]]) as u32,
+            y: u16::from_le_bytes([c[2], c[3]]) as u32,
+        })
 }
 
 #[derive(Serialize)]
