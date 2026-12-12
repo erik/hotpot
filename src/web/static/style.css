@@ -38,6 +38,10 @@
     }
 }
 
+[hidden] {
+    display: none !important;
+}
+
 @supports (height: 100dvh) {
     :root {
         --toolbar-inset: calc(100vh - 100dvh);
@@ -519,10 +523,6 @@ body {
         color: var(--text-muted);
         animation: gradient-panel-in var(--transition) ease-out;
 
-        &[hidden] {
-            display: none;
-        }
-
         @media (prefers-reduced-motion: reduce) {
             animation: none;
         }
@@ -627,11 +627,17 @@ body {
     border: none;
     width: 100vw;
     height: 100vh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
     background-color: rgba(0, 0, 0, 0.6);
-    z-index: 9999;
     display: flex;
     flex-direction: column;
     justify-content: center;
+
+    &::backdrop {
+        background: none;
+    }
 
     .__panel {
         background-color: var(--panel-bg);
@@ -952,7 +958,10 @@ body {
         font-size: var(--text-sm);
         height: 10rem;
         overflow-y: scroll;
-        display: none;
+
+        &:empty {
+            display: none;
+        }
 
         .__row {
             display: grid;
@@ -1081,10 +1090,6 @@ body {
     color: #fff;
     font-size: var(--text-sm);
     pointer-events: auto;
-
-    &[hidden] {
-        display: none;
-    }
 
     button {
         flex: none;

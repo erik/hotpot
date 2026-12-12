@@ -1,101 +1,148 @@
-// Schedule microtask (wait until all synchrounous work is done)
-const deferOnce = (obj, fn) => {
-  obj.$$defer =
-    obj.$$defer ||
-    Promise.resolve()
-      .then(() => fn())
-      .finally(() => delete obj.$$defer);
-};
+// Tiny no-dependency reactive state/DOM mutation
+const livewire = (() => {
+  let currentEffect = null;
+
+  const createState = (props) => {
+    const state = { ...props };
+    const listeners = Object.create(null);
+    const derivedProps = Object.entries(props)
+      .filter(([k]) => k.startsWith("$"))
+      .map(([key, fn]) => ({ key, fn, deps: null }));
+
+    const runDerivedProps = (changedKey) => {
+      const changed = new Set([changedKey]);
+      for (const p of derivedProps) {
+        if (p.deps && changed.isDisjointFrom(p.deps)) continue;
+        p.deps = new Set();
+        const prev = state[p.key];
+        state[p.key] = p.fn(
+          // Track keys that computed value reads so we know when to rerun it
+          new Proxy(state, {
+            get: (rawState, key) => (p.deps.add(key), rawState[key]),
+          }),
+        );
+        if (prev !== state[p.key]) changed.add(p.key);
+      }
+    };
+    const listenKey = (key, listener) => {
+      const set = (listeners[key] ??= new Set()).add(listener);
+      listener.listening?.add(set);
+    };
+
+    // Run all derived props once immediately
+    runDerivedProps(null);
+
+    let prevState = null;
+    const notifyListeners = () => {
+      const toNotify = new Set();
+      for (const k in state) {
+        if (prevState[k] !== state[k])
+          listeners[k]?.forEach((fn) => toNotify.add(fn));
+      }
+      prevState = null;
+      toNotify.forEach((fn) => fn());
+    };
+
+    return new Proxy(state, {
+      set(rawState, key, value) {
+        if (rawState[key] === value) return true;
+        if (!prevState) {
+          prevState = { ...rawState };
+          // Batch all mutations in the same tick into one notification
+          queueMicrotask(notifyListeners);
+        }
+        rawState[key] = value;
+        runDerivedProps(key);
+        return true;
+      },
+
+      get(rawState, key, proxy) {
+        if (key === "listen") {
+          return (keys, callback) => {
+            const listener = () => callback(rawState);
+            keys.forEach((k) => listenKey(k, listener));
+            listener();
+            return proxy;
+          };
+        }
+
+        // If we're running inside an effect, add resolved key as a dep
+        if (currentEffect) listenKey(key, currentEffect);
+        return rawState[key];
+      },
+    });
+  };
+
+  // Run fn immediately and whenever the state it read changes
+  const effect = (fn) => {
+    const run = () => {
+      run.listening.forEach((set) => set.delete(run));
+      run.listening.clear();
+      const prev = currentEffect;
+      currentEffect = run;
+      try {
+        fn();
+      } finally {
+        currentEffect = prev;
+      }
+    };
+    run.listening = new Set();
+    run();
+  };
+
+  const toNodes = (children) =>
+    [children].flat(Infinity).filter((ch) => ch != null);
+
+  const assignAttr = (el, key, value) =>
+    value == null
+      ? el.removeAttribute(key)
+      : key in el
+        ? (el[key] = value)
+        : el.setAttribute(key, value);
+
+  // Once the node has been removed, skipping the update also drops its subscriptions
+  function bindToNode(node, update) {
+    let initial = true;
+    effect(() => {
+      if (!initial && !node.isConnected) return;
+      initial = false;
+      update();
+    });
+  }
+
+  const html = new Proxy(
+    {},
+    {
+      get:
+        (_, tag) =>
+        (attrs, children = []) => {
+          const node = document.createElement(tag);
+          typeof children === "function"
+            ? bindToNode(node, () =>
+                node.replaceChildren(...toNodes(children())),
+              )
+            : node.append(...toNodes(children));
+
+          for (const [k, v] of Object.entries(attrs)) {
+            typeof v === "function" && !k.startsWith("on")
+              ? bindToNode(node, () => assignAttr(node, k, v()))
+              : assignAttr(node, k, v);
+          }
+          return node;
+        },
+    },
+  );
+
+  return { state: createState, html };
+})();
 
 const debounce = (fn, timeoutMs = 500) => {
   let id;
-  return () => {
+  return (...args) => {
     if (id) window.clearTimeout(id);
-    id = window.setTimeout(() => fn(), timeoutMs);
+    id = window.setTimeout(() => fn(...args), timeoutMs);
   };
 };
-
-const livewire = (props) => {
-  const live = Object.entries(props).filter(([k, _fn]) => k.startsWith("$"));
-  const state = { ...props };
-  const watchers = [];
-
-  const derive = () => live.forEach(([key, fn]) => (state[key] = fn(state)));
-
-  // Populate initial live values
-  derive();
-
-  return new Proxy(state, {
-    set(target, _key, _value) {
-      Reflect.set(...arguments);
-      derive();
-
-      deferOnce(this, () => watchers.forEach((fn) => fn(target)));
-      return true;
-    },
-
-    get(target, key, proxy) {
-      if (key === "watch") {
-        return (...args) => {
-          let fn = args[0];
-
-          // Only watch for changes in specific properties
-          if (args.length === 2) {
-            const [watchedKeys, wrappedFn] = args;
-
-            fn = (obj) => {
-              const cur = JSON.stringify(
-                Object.entries(obj).filter(([k, _]) => watchedKeys.includes(k)),
-              );
-
-              if (cur === wrappedFn.$$cache) return;
-              wrappedFn.$$cache = cur;
-              wrappedFn(obj);
-            };
-          }
-
-          // invoke the function once with current state
-          deferOnce(fn, () => fn(target));
-          watchers.push(fn);
-
-          return proxy;
-        };
-      }
-      return Reflect.get(...arguments);
-    },
-  });
-};
-
-function _createElement(tag, attrs, children) {
-  attrs = attrs || {};
-  let el = document.createElement(tag);
-
-  for (const [k, v] of Object.entries(attrs)) {
-    if (typeof v === "function") {
-      el.addEventListener(k, v.bind(this));
-    } else if (k === "style" && typeof v === "object") {
-      Object.entries(v).forEach(([k, v]) => el.style.setProperty(k, v));
-    } else {
-      el.setAttribute(k, v);
-    }
-  }
-
-  const nodes = [children]
-    .flat(Infinity)
-    .filter((it) => it != null)
-    .map((it) =>
-      it instanceof Node ? it : document.createTextNode(it.toString()),
-    );
-
-  el.append(...nodes);
-  return el;
-}
-
-// magic curry sauce
-const createElement = new Proxy(_createElement, {
-  get: (_target, prop, receiver) => (attrs, children) =>
-    receiver(prop, attrs, children),
-});
 
 // {a: "foo", b: null, c: " "} => "a=foo&c=%20"
 function encodeQueryString(obj) {
@@ -107,16 +154,18 @@ function encodeQueryString(obj) {
 }
 
 function createUploadModal() {
-  const { div, form, input, label, p, code } = createElement;
+  const { div, form, input, label, p, code } = livewire.html;
 
-  const resultContainer = div({ class: "__results" });
-  const progressBar = div({ class: "__progress" });
+  const state = livewire.state({
+    progress: null,
+    uploading: false,
+    highlight: false,
+  });
 
   const uploader = new FileUploader({
     onProgress({ fileName, success, message, progress }) {
-      resultContainer.style.display = "block";
-      progressBar.style.opacity = 1;
-      progressBar.style.width = `${progress}%`;
+      state.uploading = true;
+      state.progress = progress;
       resultContainer.prepend(
         div({ class: `__row ${success ? "--success" : "--error"}` }, [
           div({ class: "__file", title: fileName }, fileName),
@@ -126,51 +175,66 @@ function createUploadModal() {
     },
 
     onComplete() {
-      progressBar.style.opacity = 0;
+      state.uploading = false;
     },
   });
 
+  // dragenter/dragleave also fire when crossing child elements, so track
+  // nesting depth rather than toggling on each event
+  let dragDepth = 0;
   const dragHandler = (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
 
-    if (["dragenter", "dragover"].includes(ev.type)) {
-      uploadForm.classList.add("--highlight");
-    } else if (ev.type !== "dragleave" || ev.currentTarget === uploadForm) {
-      uploadForm.classList.remove("--highlight");
-    }
+    if (ev.type === "dragenter") dragDepth++;
+    else if (ev.type === "dragleave") dragDepth--;
+    else if (ev.type !== "dragover") dragDepth = 0;
+    state.highlight = dragDepth > 0;
 
     if (ev.type === "drop") {
       uploader.enqueueAll(ev.dataTransfer.files);
     }
   };
 
-  const uploadForm = form({ class: "__target" }, [
-    input({
-      id: "__file-input",
-      type: "file",
-      multiple: true,
-      style: { display: "none" },
-      change: (ev) => uploader.enqueueAll(ev.target.files),
-    }),
-    label({ for: "__file-input" }, [
-      progressBar,
-      p({}, [
-        "Drop ",
-        code({}, ".gpx"),
-        ", ",
-        code({}, ".tcx"),
-        ", and ",
-        code({}, ".fit"),
-        " files here",
+  const uploadForm = form(
+    {
+      class: () => (state.highlight ? "__target --highlight" : "__target"),
+      ondrop: dragHandler,
+      onsubmit: dragHandler,
+      ondragenter: dragHandler,
+      ondragover: dragHandler,
+      ondragleave: dragHandler,
+    },
+    [
+      input({
+        id: "__file-input",
+        type: "file",
+        multiple: true,
+        style: "display: none",
+        onchange: (ev) => uploader.enqueueAll(ev.target.files),
+      }),
+      label({ for: "__file-input" }, [
+        div({
+          class: "__progress",
+          style: () =>
+            state.progress == null
+              ? null
+              : `opacity: ${state.uploading ? 1 : 0}; width: ${state.progress}%`,
+        }),
+        p({}, [
+          "Drop ",
+          code({}, ".gpx"),
+          ", ",
+          code({}, ".tcx"),
+          ", and ",
+          code({}, ".fit"),
+          " files here",
+        ]),
       ]),
-    ]),
-  ]);
-
-  // lots of redundant event logic
-  ["drop", "submit", "dragenter", "dragover", "dragleave"].forEach((type) =>
-    uploadForm.addEventListener(type, dragHandler),
+    ],
   );
+
+  const resultContainer = div({ class: "__results" });
 
   createModal(
     "Add Files",
@@ -198,7 +262,10 @@ class FileUploader {
 
   enqueue(file) {
     this.queue.push(file);
-    deferOnce(this, () => this._consumeQueue());
+    // Start consuming after the current batch of enqueues, unless already running
+    this.consuming ??= Promise.resolve()
+      .then(() => this._consumeQueue())
+      .finally(() => (this.consuming = null));
   }
 
   async _consumeQueue() {
@@ -224,6 +291,7 @@ class FileUploader {
     400: "bad HTTP request (bug?)",
     401: "bad upload token",
     404: "uploads not enabled",
+    413: "file is too large",
     415: "unsupported media type",
     422: "failed to read activity data",
   };
@@ -269,51 +337,69 @@ class FileUploader {
 }
 
 function createModal(header, body) {
-  const { dialog, div, button } = createElement;
+  const { dialog, div, button } = livewire.html;
 
-  const closeBtn = button({ class: "__button" }, "Close");
-  const node = dialog({ class: "modal", open: "" }, [
-    div({ class: "__panel" }, [
-      div({ class: "__header" }, header),
-      div({ class: "__body" }, body),
-      div({ class: "__footer" }, [closeBtn]),
-    ]),
-  ]);
+  // backdrop click or Escape closes; close event cleans up
+  const node = dialog(
+    {
+      class: "modal",
+      onclick: (ev) => {
+        if (ev.target === node) node.close();
+      },
+      onclose: () => node.remove(),
+    },
+    [
+      div({ class: "__panel" }, [
+        div({ class: "__header" }, header),
+        div({ class: "__body" }, body),
+        div({ class: "__footer" }, [
+          button({ class: "__button", onclick: () => node.close() }, "Close"),
+        ]),
+      ]),
+    ],
+  );
 
-  // backdrop click or Escape (native <dialog>) closes; close event cleans up
-  node.addEventListener("click", (ev) => {
-    if (ev.target === node) node.close();
-  });
-  node.addEventListener("close", () => node.remove());
-  closeBtn.addEventListener("click", () => node.close());
-
-  document.body.appendChild(node);
+  document.body.append(node);
+  node.showModal();
 }
 
 class ExportButton {
   constructor(options) {
     this.options = options;
+    this.selection = livewire.state({ hintVisible: false });
   }
 
   onAdd(map) {
-    const { div, button } = createElement;
+    const { div, span, button } = livewire.html;
 
-    // Too lazy to make a createElementNS implementation
-    const btn = button({ title: "Export image" });
-    btn.innerHTML = `
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" style="display: block; margin: auto">
-          <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.3l1.5-2h5.4l1.5 2h2.3A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" />
-          <circle cx="12" cy="13" r="3.25" />
-        </svg>
-    `;
+    map.getContainer().append(
+      div(
+        {
+          class: "select-hint",
+          role: "status",
+          hidden: () => !this.selection.hintVisible,
+        },
+        [
+          span({}, "Drag on the map to select an area to render"),
+          button({ type: "button", onclick: () => this.cancel() }, "Cancel"),
+        ],
+      ),
+    );
 
     return div(
       {
         class: "maplibregl-ctrl maplibregl-ctrl-group",
-        contextmenu: (ev) => ev.preventDefault(),
-        click: () => (this.cancel ? this.cancel() : this.onClick(map)),
+        oncontextmenu: (ev) => ev.preventDefault(),
+        onclick: () => (this.cancel ? this.cancel() : this.onClick(map)),
       },
-      btn,
+      button(
+        { title: "Export image" },
+        unsafeHTML`
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display: block; margin: auto">
+          <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.3l1.5-2h5.4l1.5 2h2.3A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" />
+          <circle cx="12" cy="13" r="3.25" />
+        </svg>`,
+      ),
     );
   }
 
@@ -330,12 +416,7 @@ class ExportButton {
     canvas.style.cursor = "crosshair";
     canvas.style.touchAction = "none";
 
-    const { div, span, button } = createElement;
-    const hint = div({ class: "select-hint", role: "status" }, [
-      span({}, "Drag on the map to select an area to render"),
-      button({ type: "button", click: () => cleanup() }, "Cancel"),
-    ]);
-    map.getContainer().appendChild(hint);
+    this.selection.hintVisible = true;
 
     const keydown = (ev) => {
       if (ev.key === "Escape") cleanup();
@@ -367,7 +448,7 @@ class ExportButton {
 
       const point = toPoint(ev);
       start = { pointerId: ev.pointerId, point, lngLat: map.unproject(point) };
-      hint.hidden = true;
+      this.selection.hintVisible = false;
 
       map.addSource("bbox", { type: "geojson", data: geojson }).addLayer({
         id: "bbox",
@@ -407,7 +488,7 @@ class ExportButton {
 
     const cleanup = () => {
       removeBox();
-      hint.remove();
+      this.selection.hintVisible = false;
       document.removeEventListener("keydown", keydown);
       this.cancel = null;
       container.removeEventListener("pointerdown", down, true);
@@ -431,7 +512,7 @@ class ExportButton {
       if (dx < 5 || dy < 5) {
         removeBox();
         start = null;
-        hint.hidden = false;
+        this.selection.hintVisible = true;
         return;
       }
 
@@ -496,13 +577,16 @@ class ActivityInspector {
     this.options = options;
     this.data = EMPTY_COLLECTION;
     this.popup = null;
-    this.hovered = null;
-    this.selected = null;
-    this.rows = new Map();
+    this.highlight = livewire.state({
+      hovered: null,
+      selected: null,
+      $activeId: ({ hovered, selected }) => hovered ?? selected,
+    });
     this.request = null;
 
     map.on("click", (ev) => this.inspect(ev.lngLat, ev.point));
-    options.watch(["$queryString"], () => this.clear());
+    options.listen(["$queryString"], () => this.clear());
+    this.highlight.listen(["$activeId"], () => this.updateHighlight());
   }
 
   addLayers() {
@@ -540,27 +624,15 @@ class ActivityInspector {
 
   setData(data) {
     this.data = data;
-    this.hovered = null;
-    this.selected = null;
-    this.rows.clear();
+    this.highlight.hovered = null;
+    this.highlight.selected = null;
     this.map.getSource("selection")?.setData(data);
-    this.updateHighlight();
-  }
-
-  setHovered(id) {
-    this.hovered = id;
-    this.updateHighlight();
-  }
-
-  setSelected(id) {
-    this.selected = id;
-    this.updateHighlight();
   }
 
   updateHighlight() {
-    const activeId = this.hovered ?? this.selected;
+    const activeId = this.highlight.$activeId;
 
-    if (this.map.getLayer("selection-highlight")) {
+    if (this.map.style && this.map.getLayer("selection-highlight")) {
       this.map.setFilter("selection-highlight", ["==", ["id"], activeId ?? -1]);
       this.map.setPaintProperty(
         "selection",
@@ -573,10 +645,6 @@ class ActivityInspector {
         activeId == null ? 3 : 1.5,
       );
     }
-
-    this.rows.forEach((row, rowId) => {
-      row.classList.toggle("--active", rowId === activeId);
-    });
   }
 
   clear() {
@@ -646,7 +714,7 @@ class ActivityInspector {
   }
 
   renderList(features) {
-    const { div, span } = createElement;
+    const { div, span } = livewire.html;
 
     return div(
       { class: "__list" },
@@ -655,16 +723,23 @@ class ActivityInspector {
         const name = title || "Untitled Activity";
         const stats = activityStats(feature.properties);
 
-        const row = div(
+        return div(
           {
-            class: "__row",
-            mouseenter: () => this.setHovered(feature.id),
-            mouseleave: () => this.setHovered(null),
-            click: () => {
-              if (this.selected === feature.id) {
-                this.setSelected(null);
+            class: () =>
+              this.highlight.$activeId === feature.id
+                ? "__row --active"
+                : "__row",
+            onmouseenter: () => {
+              this.highlight.hovered = feature.id;
+            },
+            onmouseleave: () => {
+              this.highlight.hovered = null;
+            },
+            onclick: () => {
+              if (this.highlight.selected === feature.id) {
+                this.highlight.selected = null;
               } else {
-                this.setSelected(feature.id);
+                this.highlight.selected = feature.id;
                 this.zoomTo(feature);
               }
             },
@@ -685,9 +760,6 @@ class ActivityInspector {
               : null,
           ],
         );
-
-        this.rows.set(feature.id, row);
-        return row;
       }),
     );
   }
@@ -704,51 +776,38 @@ class ActivityInspector {
 
 class UploadButton {
   onAdd(_map) {
-    const { div, button } = createElement;
-
-    // Too lazy to make a createElementNS implementation
-    const btn = button({
-      title: "Add activity files",
-    });
-    btn.innerHTML = `
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M62.75 18H49.5H31C26.5817 18 23 21.5817 23 26V74C23 78.4183 26.5817 82 31 82H68C72.4183 82 76 78.4183 76 74V50C76 50 76 50 76 50C76 50 76 40.2484 76 34" stroke="black" stroke-width="8"/>
-            <path d="M62.5 18L76 34" stroke="black" stroke-width="8" stroke-linecap="round"/>
-            <path d="M62 18V27.5V28C62 31.3137 64.6863 34 68 34V34H72.0625H76" stroke="black" stroke-width="8" stroke-linecap="round"/>
-            <path d="M48 62C48 63.1046 48.8954 64 50 64C51.1046 64 52 63.1046 52 62H48ZM51.4142 36.5858C50.6332 35.8047 49.3668 35.8047 48.5858 36.5858L35.8579 49.3137C35.0768 50.0948 35.0768 51.3611 35.8579 52.1421C36.6389 52.9232 37.9052 52.9232 38.6863 52.1421L50 40.8284L61.3137 52.1421C62.0948 52.9232 63.3611 52.9232 64.1421 52.1421C64.9232 51.3611 64.9232 50.0948 64.1421 49.3137L51.4142 36.5858ZM52 62L52 38H48L48 62H52Z" fill="black"/>
-        </svg>
-    `;
+    const { div, button } = livewire.html;
 
     return div(
       {
         class: "maplibregl-ctrl maplibregl-ctrl-group",
-        contextmenu: (ev) => ev.preventDefault(),
-        click: () => createUploadModal(),
+        oncontextmenu: (ev) => ev.preventDefault(),
+        onclick: () => createUploadModal(),
       },
-      btn,
+      button(
+        { title: "Add activity files" },
+        unsafeHTML`
+        <svg viewBox="0 0 100 100" fill="none">
+            <path d="M62.75 18H49.5H31C26.5817 18 23 21.5817 23 26V74C23 78.4183 26.5817 82 31 82H68C72.4183 82 76 78.4183 76 74V50C76 50 76 50 76 50C76 50 76 40.2484 76 34" stroke="black" stroke-width="8"/>
+            <path d="M62.5 18L76 34" stroke="black" stroke-width="8" stroke-linecap="round"/>
+            <path d="M62 18V27.5V28C62 31.3137 64.6863 34 68 34V34H72.0625H76" stroke="black" stroke-width="8" stroke-linecap="round"/>
+            <path d="M48 62C48 63.1046 48.8954 64 50 64C51.1046 64 52 63.1046 52 62H48ZM51.4142 36.5858C50.6332 35.8047 49.3668 35.8047 48.5858 36.5858L35.8579 49.3137C35.0768 50.0948 35.0768 51.3611 35.8579 52.1421C36.6389 52.9232 37.9052 52.9232 38.6863 52.1421L50 40.8284L61.3137 52.1421C62.0948 52.9232 63.3611 52.9232 64.1421 52.1421C64.9232 51.3611 64.9232 50.0948 64.1421 49.3137L51.4142 36.5858ZM52 62L52 38H48L48 62H52Z" fill="black"/>
+        </svg>`,
+      ),
     );
   }
 }
 
 function createPropertyModal(props) {
-  const { div, span } = createElement;
+  const { div, span } = livewire.html;
 
   const fmt = new Intl.NumberFormat();
 
   // null = alphabetical by key; "desc" / "asc" = by count
-  let order = null;
+  const table = livewire.state({ order: null });
 
-  const body = div({ class: "__body" });
-  const arrow = span({ class: "__sort-arrow" });
-  const countHeader = div({ class: "__sort" }, ["Activities", arrow]);
-
-  countHeader.addEventListener("click", () => {
-    order = order === null ? "desc" : order === "desc" ? "asc" : null;
-    arrow.textContent = order === "desc" ? "↓" : order === "asc" ? "↑" : "";
-    renderRows();
-  });
-
-  function renderRows() {
+  const renderRows = () => {
+    const { order } = table;
     const sorted = Object.entries(props).sort((a, b) =>
       order === "asc"
         ? a[1].count - b[1].count
@@ -757,21 +816,17 @@ function createPropertyModal(props) {
           : a[0].localeCompare(b[0]),
     );
 
-    body.replaceChildren(
-      ...sorted.map(([key, { count, types }]) =>
-        div({ class: "__row" }, [
-          div({ class: "__prop", title: key }, key),
-          div(
-            { class: "__types" },
-            types.map((t) => div({ class: "__type" }, t)),
-          ),
-          div({ class: "__count" }, fmt.format(count)),
-        ]),
-      ),
+    return sorted.map(([key, { count, types }]) =>
+      div({ class: "__row" }, [
+        div({ class: "__prop", title: key }, key),
+        div(
+          { class: "__types" },
+          types.map((t) => div({ class: "__type" }, t)),
+        ),
+        div({ class: "__count" }, fmt.format(count)),
+      ]),
     );
-  }
-
-  renderRows();
+  };
 
   createModal(
     "Filterable Properties",
@@ -779,9 +834,24 @@ function createPropertyModal(props) {
       div({ class: "__header __row" }, [
         div({}, "Key"),
         div({}, "Types"),
-        countHeader,
+        div(
+          {
+            class: "__sort",
+            onclick: () => {
+              const { order } = table;
+              table.order =
+                order === null ? "desc" : order === "desc" ? "asc" : null;
+            },
+          },
+          [
+            "Activities",
+            span({ class: "__sort-arrow" }, () =>
+              table.order === "desc" ? "↓" : table.order === "asc" ? "↑" : null,
+            ),
+          ],
+        ),
       ]),
-      body,
+      div({ class: "__body" }, renderRows),
     ]),
   );
 }
@@ -798,7 +868,7 @@ function unsafeHTML(strings, ...values) {
 }
 
 function createHelpModal() {
-  const { div, span, button } = createElement;
+  const { div, span, button } = livewire.html;
 
   const tabs = [
     { label: "Filters", content: filterHelpContent() },
@@ -806,28 +876,34 @@ function createHelpModal() {
     { label: "Basemaps", content: basemapHelpContent() },
   ];
 
-  const panels = tabs.map(({ content }) =>
-    div({ class: "help-tab-panel" }, content),
-  );
-
-  const tabBtns = tabs.map(({ label }, i) => {
-    const btn = button({ class: "help-tab-btn" }, label);
-    btn.addEventListener("click", () => {
-      tabBtns.forEach((b, j) => b.classList.toggle("--active", j === i));
-      panels.forEach((p, j) => p.classList.toggle("--active", j === i));
-    });
-    return btn;
-  });
-
-  tabBtns[0].classList.add("--active");
-  panels[0].classList.add("--active");
+  const help = livewire.state({ activeTab: 0 });
+  const activeClass = (base, i) => () =>
+    help.activeTab === i ? `${base} --active` : base;
 
   createModal(
     div({ class: "help-modal-header" }, [
       span({ class: "__title" }, "Help"),
-      div({ class: "help-tab-bar" }, tabBtns),
+      div(
+        { class: "help-tab-bar" },
+        tabs.map(({ label }, i) =>
+          button(
+            {
+              class: activeClass("help-tab-btn", i),
+              onclick: () => {
+                help.activeTab = i;
+              },
+            },
+            label,
+          ),
+        ),
+      ),
     ]),
-    div({ class: "help-panels" }, panels),
+    div(
+      { class: "help-panels" },
+      tabs.map(({ content }, i) =>
+        div({ class: activeClass("help-tab-panel", i) }, content),
+      ),
+    ),
   );
 }
 
@@ -1030,8 +1106,8 @@ const rgbaCss = ([r, g, b, a]) =>
   `rgb(${r} ${g} ${b} / ${(a / 255).toFixed(3)})`;
 
 class GradientEditor {
-  constructor(container, onChange) {
-    const { div, input, button, label } = createElement;
+  constructor(onChange) {
+    const { div, input, button, label } = livewire.html;
 
     this.onChange = onChange;
     this.stops = [];
@@ -1044,8 +1120,8 @@ class GradientEditor {
     this.track = div(
       {
         class: "__track",
-        pointerdown: (ev) => this.onPointerDown(ev),
-        click: (ev) => {
+        onpointerdown: (ev) => this.onPointerDown(ev),
+        onclick: (ev) => {
           const index = ev.target.closest(".__handle")?.dataset.index;
           if (ev.detail === 0 && index) this.select(this.stops[index]);
         },
@@ -1055,7 +1131,7 @@ class GradientEditor {
 
     this.colorInput = input({
       type: "color",
-      input: () =>
+      oninput: () =>
         this.updateSelected({
           color: [
             ...fromHex(this.colorInput.value.slice(1)),
@@ -1070,7 +1146,7 @@ class GradientEditor {
       type: "range",
       min: 0,
       max: 255,
-      input: () =>
+      oninput: () =>
         this.updateSelected({
           color: [
             ...this.activeStop.color.slice(0, 3),
@@ -1082,7 +1158,7 @@ class GradientEditor {
       type: "number",
       min: 1,
       max: GRADIENT_MAX,
-      change: () =>
+      onchange: () =>
         this.updateSelected({
           value: clamp(
             Math.round(+this.valueInput.value) || 1,
@@ -1091,19 +1167,22 @@ class GradientEditor {
           ),
         }),
     });
-    this.removeButton = button({
-      type: "button",
-      class: "__remove",
-      title: "Remove stop",
-      click: () => this.removeSelected(),
-    });
-    this.removeButton.innerHTML = `
-      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9a1.5 1.5 0 0 0 1.5 1.4h3.6a1.5 1.5 0 0 0 1.5-1.4L12 4M6.75 7v4.5M9.25 7v4.5" /></svg>`;
+    this.removeButton = button(
+      {
+        type: "button",
+        class: "__remove",
+        title: "Remove stop",
+        onclick: () => this.removeSelected(),
+      },
+      unsafeHTML`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9a1.5 1.5 0 0 0 1.5 1.4h3.6a1.5 1.5 0 0 0 1.5-1.4L12 4M6.75 7v4.5M9.25 7v4.5" /></svg>`,
+    );
 
     this.panel = div(
       {
         class: "__panel",
-        keydown: (ev) => ev.key === "Escape" && this.select(null),
+        onkeydown: (ev) => {
+          if (ev.key === "Escape") this.select(null);
+        },
       },
       [
         div({ class: "__row" }, [
@@ -1115,11 +1194,11 @@ class GradientEditor {
       ],
     );
 
-    container.classList.add("gradient-editor");
-    container.append(this.track, this.panel);
+    this.element = div({ class: "gradient-editor" }, [this.track, this.panel]);
 
     document.addEventListener("pointerdown", (ev) => {
-      if (this.activeStop && !container.contains(ev.target)) this.select(null);
+      if (this.activeStop && !this.element.contains(ev.target))
+        this.select(null);
     });
   }
 
@@ -1210,11 +1289,9 @@ class GradientEditor {
     );
 
     if (this.handles?.length !== this.stops.length) {
+      const { button, span } = livewire.html;
       this.handles = this.stops.map(() =>
-        createElement.button(
-          { type: "button", class: "__handle" },
-          createElement.span({}),
-        ),
+        button({ type: "button", class: "__handle" }, span({})),
       );
       this.track.replaceChildren(this.bar, ...this.handles);
     }
