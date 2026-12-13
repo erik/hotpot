@@ -13,7 +13,7 @@ pub struct TrackPoint {
 
 impl TrackPoint {
     /// Distance (meters) between this point and another
-    fn distance(&self, other: &TrackPoint) -> f64 {
+    pub fn distance(&self, other: &TrackPoint) -> f64 {
         Haversine.distance(self.point, other.point)
     }
 }
@@ -81,7 +81,7 @@ const ELEVATION_CHANGE_THRESHOLD: f64 = 2.0;
 
 /// Max time (seconds) between two GPS points before we consider it a pause in
 /// the recording
-const PAUSE_THRESHOLD_SECS: i64 = 60;
+pub const PAUSE_THRESHOLD_SECS: i64 = 60;
 
 /// Meters per second to kilometers per hour.
 pub const METERS_PER_SEC_TO_KMH: f64 = 3.6;
