@@ -246,7 +246,11 @@ impl<'a> FilterParser<'a> {
     fn read_key(&mut self) -> Result<String> {
         self.skip_whitespace();
         match self.read_value()? {
-            Value::String(s) => Ok(s),
+            // Quote strings so they don't get interpreted as JSON paths
+            Value::String(s) => Ok(format!(
+                r#"$."{}""#,
+                s.replace('\\', r"\\").replace('"', r#"\""#)
+            )),
             x => anyhow::bail!("expected key, got {:?}", x),
         }
     }
@@ -530,78 +534,124 @@ mod tests {
         assert_sql!(
             "avg_speed > 18",
             "(properties ->> ? > ?)",
-            ["avg_speed", 18.0]
+            [r#"$."avg_speed""#, 18.0]
         );
         assert_sql!(
             "activity = ride",
             "(properties ->> ? = ?)",
-            ["activity", "ride"]
+            [r#"$."activity""#, "ride"]
         );
         assert_sql!(
             r#"city = "東京""#,
             "(properties ->> ? = ?)",
-            ["city", "東京"]
+            [r#"$."city""#, "東京"]
         );
         assert_sql!(
             "名前 = 'こんにちは'",
             "(properties ->> ? = ?)",
-            ["名前", "こんにちは"]
+            [r#"$."名前""#, "こんにちは"]
         );
         assert_sql!(
             "commute = true",
             "(properties ->> ? = ?)",
-            ["commute", true]
+            [r#"$."commute""#, true]
         );
         assert_sql!(
             "activity_type in [gravel, 'road']",
             "(properties ->> ? IN (?, ?))",
-            ["activity_type", "gravel", "road"]
+            [r#"$."activity_type""#, "gravel", "road"]
         );
         assert_sql!(
             "has? heart_rate_data",
             "(properties ->> ? IS NOT NULL)",
-            ["heart_rate_data"]
+            [r#"$."heart_rate_data""#]
         );
         assert_sql!(
             r#"activity_type like "virtual%""#,
             "(properties ->> ? LIKE ?)",
-            ["activity_type", "virtual%"]
+            [r#"$."activity_type""#, "virtual%"]
         );
         assert_sql!(
             "avg_speed > 18 && distance >= 100",
             "((properties ->> ? > ?) AND (properties ->> ? >= ?))",
-            ["avg_speed", 18.0, "distance", 100.0]
+            [r#"$."avg_speed""#, 18.0, r#"$."distance""#, 100.0]
         );
         assert_sql!(
             "avg_speed < 13 || avg_speed > 65",
             "((properties ->> ? < ?) OR (properties ->> ? > ?))",
-            ["avg_speed", 13.0, "avg_speed", 65.0]
+            [r#"$."avg_speed""#, 13.0, r#"$."avg_speed""#, 65.0]
         );
         assert_sql!(
             "!(gear = fixed)",
             "(NOT (properties ->> ? = ?))",
-            ["gear", "fixed"]
+            [r#"$."gear""#, "fixed"]
         );
         assert_sql!(
             "status != deleted",
             "(properties ->> ? IS NOT ?)",
-            ["status", "deleted"]
+            [r#"$."status""#, "deleted"]
         );
         assert_sql!(
             "(avg_speed > 18 && gear = fixed) || commute = true",
             "(((properties ->> ? > ?) AND (properties ->> ? = ?)) OR (properties ->> ? = ?))",
-            ["avg_speed", 18.0, "gear", "fixed", "commute", true]
+            [
+                r#"$."avg_speed""#,
+                18.0,
+                r#"$."gear""#,
+                "fixed",
+                r#"$."commute""#,
+                true
+            ]
         );
         // && binds tighter than ||
         assert_sql!(
             "a = 1 && b = 2 || c = 3",
             "(((properties ->> ? = ?) AND (properties ->> ? = ?)) OR (properties ->> ? = ?))",
-            ["a", 1.0, "b", 2.0, "c", 3.0]
+            [r#"$."a""#, 1.0, r#"$."b""#, 2.0, r#"$."c""#, 3.0]
         );
         assert_sql!(
             "a = 1 || b = 2 && c = 3",
             "((properties ->> ? = ?) OR ((properties ->> ? = ?) AND (properties ->> ? = ?)))",
-            ["a", 1.0, "b", 2.0, "c", 3.0]
+            [r#"$."a""#, 1.0, r#"$."b""#, 2.0, r#"$."c""#, 3.0]
         );
+        // Keys are always literal labels, never JSON paths
+        assert_sql!(
+            r#""$x" = 1 && 'a"b\c' = 2"#,
+            "((properties ->> ? = ?) AND (properties ->> ? = ?))",
+            [r#"$."$x""#, 1.0, r#"$."a\"b\\c""#, 2.0]
+        );
+    }
+
+    #[test]
+    fn test_keys_are_valid_sqlite_paths() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        for (filter, expect_key_match) in [
+            ("a = 1", true),
+            ("'$x' = 2", true),
+            ("'$' = 3", true),
+            (r#"'a"b' = 4"#, true),
+            (r#"'a\b' = 5"#, true),
+            ("'a.b' = 6", true),
+            ("'' = 7", true),
+            ("'$.a' = 1", false),
+        ] {
+            let filter: PropertyFilter = filter.parse().unwrap();
+            let (sql, params) = filter.to_sql();
+            let matched: bool = conn
+                .query_row(
+                    &format!(
+                        r#"
+                          SELECT count(*)
+                          FROM (
+                            SELECT jsonb('{{"a":1,"$x":2,"$":3,"a\"b":4,"a\\b":5,"a.b":6,"":7}}') AS properties
+                          ) WHERE {sql}
+                        "#
+                    ),
+                    params.as_slice(),
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(matched, expect_key_match, "{filter:?}");
+        }
     }
 }
