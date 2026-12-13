@@ -278,7 +278,7 @@ impl<'a> FilterParser<'a> {
 
         Ok(match self.peek() {
             Some(ch) if ch == '"' || ch == '\'' => Value::String(self.read_string()?),
-            Some(ch) if ch.is_numeric() || ch == '-' => Value::Number(self.read_number()?),
+            Some(ch) if ch.is_ascii_digit() || ch == '-' => Value::Number(self.read_number()?),
             Some(_) => {
                 let word = self.read_word()?;
                 match word.as_str() {
@@ -357,7 +357,7 @@ impl<'a> FilterParser<'a> {
         let slice = self.chars.as_str();
         let len = slice
             .chars()
-            .take_while(|ch| ch.is_numeric() || *ch == '.' || *ch == '-')
+            .take_while(|ch| ch.is_ascii_digit() || *ch == '.' || *ch == '-')
             .count();
 
         self.drop(len);
@@ -447,6 +447,7 @@ mod tests {
             "key < 4.1.2",
             "key < 1-2",
             "key < 123abc",
+            "key < 1½",
             "!key = value",
             "key",
             "k in [",
@@ -479,6 +480,7 @@ mod tests {
             "key <= 1.234",
             "key >= value",
             "key > -1.234",
+            "x > ½",
             // key in [value]
             "key in [val1, 'val2', 1.23, false]",
             // has? key
