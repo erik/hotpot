@@ -391,7 +391,17 @@ fn parse_gpx<R: Read>(reader: &mut R) -> Result<Option<RawActivity>> {
         );
     }
 
-    let start_time = gpx.metadata.and_then(|m| m.time).map(OffsetDateTime::from);
+    let start_time = gpx
+        .metadata
+        .and_then(|m| m.time)
+        .or_else(|| {
+            track
+                .segments
+                .iter()
+                .flat_map(|segment| &segment.points)
+                .find_map(|pt| pt.time)
+        })
+        .map(OffsetDateTime::from);
 
     let mut track_points = vec![];
     let mut lines = vec![];
@@ -818,6 +828,26 @@ pub fn import_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_gpx_without_metadata_time_uses_first_track_point_time() {
+        let gpx = r#"<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <trkseg>
+      <trkpt lat="52.0" lon="13.0"></trkpt>
+      <trkpt lat="52.001" lon="13.001"><time>2025-08-16T10:18:54Z</time></trkpt>
+      <trkpt lat="52.002" lon="13.002"><time>2025-08-16T10:19:54Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>"#;
+
+        let activity = parse_gpx(&mut gpx.as_bytes()).unwrap().unwrap();
+        assert_eq!(
+            activity.start_time,
+            Some(time::macros::datetime!(2025-08-16 10:18:54 UTC))
+        );
+    }
 
     fn test_activity(coords: Vec<(f64, f64)>) -> RawActivity {
         RawActivity {
