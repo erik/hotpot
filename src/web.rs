@@ -238,6 +238,7 @@ async fn index(State(AppState { config, db, .. }): State<AppState>) -> impl Into
             properties,
             gradient_presets,
         )
+        .replace('<', "\\u003c")
         .as_str(),
     );
 
