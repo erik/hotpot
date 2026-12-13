@@ -923,6 +923,9 @@ options
 
 map.addControl(new maplibregl.NavigationControl());
 map.addControl(new maplibregl.GlobeControl());
+map.addControl(
+  new maplibregl.GeolocateControl({ fitBoundsOptions: { maxZoom: 10 } }),
+);
 UPLOADS_ENABLED && map.addControl(new UploadButton(), "top-right");
 const exportButton = RENDER_ENABLED
   ? new ExportButton(() => ui.layers[0].state.$queryString)
