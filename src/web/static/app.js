@@ -884,6 +884,8 @@ ui.listen(["copied"], ({ copied }) => copied && resetCopied());
 const map = new maplibregl.Map({
   container: "map",
   center: [0, 0],
+  zoom: 3,
+  minZoom: 1,
   hash: "map",
 });
 const inspector = INSPECT_ENABLED
@@ -898,17 +900,17 @@ ui.activeLayer = ui.layers[0];
 
 document.body.append(renderSettingsOverlay(options, ui));
 
-map.addControl(new maplibregl.NavigationControl());
-UPLOADS_ENABLED && map.addControl(new UploadButton(), "top-right");
-const exportButton = RENDER_ENABLED
-  ? new ExportButton(() => ui.layers[0].state.$queryString)
-  : null;
-exportButton && map.addControl(exportButton, "top-right");
-
+// GlobeControl reads the style's projection, so set the style before adding controls
 options
   .listen(["$styleUrl", "size"], ({ $styleUrl }) => {
     styleReady = false;
-    map.setStyle($styleUrl);
+    map.setStyle($styleUrl, {
+      transformStyle: (previousStyle, nextStyle) => ({
+        ...nextStyle,
+        projection: previousStyle?.projection ?? { type: "mercator" },
+        sky: { "atmosphere-blend": 0 },
+      }),
+    });
     map.once("styledata", () => {
       styleReady = true;
       updateMapTileSources();
@@ -918,6 +920,14 @@ options
     Object.keys(options).filter((k) => !k.startsWith("$")),
     writeHash,
   );
+
+map.addControl(new maplibregl.NavigationControl());
+map.addControl(new maplibregl.GlobeControl());
+UPLOADS_ENABLED && map.addControl(new UploadButton(), "top-right");
+const exportButton = RENDER_ENABLED
+  ? new ExportButton(() => ui.layers[0].state.$queryString)
+  : null;
+exportButton && map.addControl(exportButton, "top-right");
 
 ui.listen(["activeLayer"], () => inspector?.clear()).listen(["layers"], () => {
   if (styleReady) {
