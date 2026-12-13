@@ -722,11 +722,11 @@ class ActivityInspector {
     })
       .setLngLat(lngLat)
       .setDOMContent(list)
-      .addTo(this.map)
-      .on("close", () => {
-        this.popup = null;
-        this.setData(EMPTY_COLLECTION);
-      });
+      .addTo(this.map);
+    this.popup.on("close", () => {
+      this.popup = null;
+      this.setData(EMPTY_COLLECTION);
+    });
   }
 
   renderList(features) {
