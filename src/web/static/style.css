@@ -1001,6 +1001,22 @@ body {
         width: 14rem;
     }
 
+    &[class*="maplibregl-popup-anchor-top"] .maplibregl-popup-tip {
+        border-bottom-color: var(--input-bg);
+    }
+
+    &[class*="maplibregl-popup-anchor-bottom"] .maplibregl-popup-tip {
+        border-top-color: var(--input-bg);
+    }
+
+    &.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+        border-right-color: var(--input-bg);
+    }
+
+    &.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+        border-left-color: var(--input-bg);
+    }
+
     .__list {
         max-height: 16rem;
         overflow-y: auto;
