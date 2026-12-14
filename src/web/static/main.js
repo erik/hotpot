@@ -133,7 +133,7 @@ const livewire = (() => {
     },
   );
 
-  return { state: createState, html };
+  return { state: createState, html, effect };
 })();
 
 const debounce = (fn, timeoutMs = 500) => {
@@ -601,6 +601,10 @@ class ActivityInspector {
 
     map.on("click", (ev) => this.inspect(ev.lngLat, ev.point));
     this.highlight.listen(["$activeId"], () => this.updateHighlight());
+    livewire.effect(() => {
+      getQueryString();
+      this.clear();
+    });
   }
 
   addLayers() {
@@ -1213,28 +1217,13 @@ class GradientEditor {
     );
 
     this.element = div({ class: "gradient-editor" }, [this.track, this.panel]);
-
-    this.listeners = new AbortController();
-    document.addEventListener(
-      "pointerdown",
-      (ev) => {
-        if (this.activeStop && !this.element.contains(ev.target))
-          this.select(null);
-      },
-      { signal: this.listeners.signal },
-    );
-  }
-
-  destroy() {
-    this.listeners.abort();
   }
 
   setValue(str) {
     const stops = parseGradient(str);
     if (!stops || str === formatGradient(this.stops)) return;
     this.stops = stops;
-    this.activeStop = null;
-    this.render();
+    this.select(null);
   }
 
   onPointerDown(ev) {
@@ -1287,7 +1276,18 @@ class GradientEditor {
 
   select(stop) {
     if (document.activeElement === this.valueInput) this.valueInput.blur();
+    this.outsideClick?.abort();
     this.activeStop = stop;
+    if (stop) {
+      this.outsideClick = new AbortController();
+      document.addEventListener(
+        "pointerdown",
+        (ev) => {
+          if (!this.element.contains(ev.target)) this.select(null);
+        },
+        { signal: this.outsideClick.signal },
+      );
+    }
     this.render();
   }
 

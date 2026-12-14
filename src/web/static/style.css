@@ -356,12 +356,18 @@ body {
 
         .__tab {
             display: flex;
+            min-width: 0;
             padding: 0 0.25rem;
             margin-bottom: 0;
 
             &.--dragging {
                 opacity: 0.5;
             }
+        }
+
+        .__label {
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .__visibility {
@@ -518,7 +524,7 @@ body {
         font-variant-numeric: tabular-nums;
         color: var(--text-muted);
 
-        & > :last-child {
+        .__actions {
             display: flex;
             gap: 0.4rem;
         }
