@@ -339,7 +339,7 @@ impl LngLat {
     pub fn xy(&self) -> Option<WebMercator> {
         const QUARTER_PI: f64 = PI * 0.25;
 
-        if !Self::LAT_BOUNDS.contains(&self.0.y()) {
+        if !self.0.x().is_finite() || !Self::LAT_BOUNDS.contains(&self.0.y()) {
             return None;
         }
 
@@ -756,5 +756,16 @@ mod tests {
         close_enough!(wrapped.ne.0.x(), expected.ne.0.x(), 1e-3);
         close_enough!(wrapped.sw.0.y(), expected.sw.0.y(), 1e-3);
         close_enough!(wrapped.ne.0.y(), expected.ne.0.y(), 1e-3);
+    }
+
+    #[test]
+    fn test_viewport_rejects_non_finite_coords() {
+        for bounds in [
+            "NaN,34.0,34.0,53.0",
+            "-17.0,34.0,inf,53.0",
+            "-inf,34.0,34.0,53.0",
+        ] {
+            assert!(WebMercatorViewport::from_str(bounds).is_err(), "{bounds}");
+        }
     }
 }

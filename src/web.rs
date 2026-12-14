@@ -238,6 +238,7 @@ async fn index(State(AppState { config, db, .. }): State<AppState>) -> impl Into
             properties,
             gradient_presets,
         )
+        .replace('<', "\\u003c")
         .as_str(),
     );
 
@@ -676,6 +677,12 @@ async fn fetch_source(
     }
 
     let lookback_days = params.lookback.unwrap_or(DEFAULT_FETCH_LOOKBACK_DAYS);
+    if !(1..=3650).contains(&lookback_days) {
+        return (
+            StatusCode::BAD_REQUEST,
+            "lookback must be in range [1, 3650]".to_string(),
+        );
+    }
 
     match run_fetch(&state, &source, lookback_days).await {
         Some(Ok(n)) => (StatusCode::OK, format!("ingested {n} activities")),

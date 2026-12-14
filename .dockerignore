@@ -4,6 +4,7 @@
 **/.venv
 **.sqlite3
 **.db
+.git/
 
 # flyctl launch added from .idea/.gitignore
 # Default ignored files
