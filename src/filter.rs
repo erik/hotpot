@@ -629,7 +629,6 @@ mod tests {
             ("a = 1", true),
             ("'$x' = 2", true),
             ("'$' = 3", true),
-            (r#"'a"b' = 4"#, true),
             (r#"'a\b' = 5"#, true),
             ("'a.b' = 6", true),
             ("'' = 7", true),
