@@ -621,22 +621,20 @@ body {
 /* Modal shell */
 
 .modal {
-    position: fixed;
-    top: 0;
-    left: 0;
     border: none;
     width: 100vw;
     height: 100vh;
     max-width: none;
     max-height: none;
     margin: 0;
-    background-color: rgba(0, 0, 0, 0.6);
+    padding: 0;
+    background: none;
     display: flex;
     flex-direction: column;
     justify-content: center;
 
     &::backdrop {
-        background: none;
+        background-color: rgba(0, 0, 0, 0.6);
     }
 
     .__panel {
