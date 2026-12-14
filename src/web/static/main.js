@@ -418,10 +418,16 @@ class ExportButton {
 
     this.selection.hintVisible = true;
 
-    const keydown = (ev) => {
-      if (ev.key === "Escape") cleanup();
-    };
-    document.addEventListener("keydown", keydown);
+    const listeners = new AbortController();
+    const { signal } = listeners;
+
+    document.addEventListener(
+      "keydown",
+      (ev) => {
+        if (ev.key === "Escape") cleanup();
+      },
+      { signal },
+    );
 
     const toPoint = (ev) => {
       const rect = container.getBoundingClientRect();
@@ -489,12 +495,8 @@ class ExportButton {
     const cleanup = () => {
       removeBox();
       this.selection.hintVisible = false;
-      document.removeEventListener("keydown", keydown);
+      listeners.abort();
       this.cancel = null;
-      container.removeEventListener("pointerdown", down, true);
-      container.removeEventListener("pointermove", move, true);
-      container.removeEventListener("pointerup", up, true);
-      container.removeEventListener("pointercancel", cleanup, true);
       map.dragPan.enable();
       map.touchZoomRotate.enable();
       canvas.style.cursor = original.cursor;
@@ -542,10 +544,11 @@ class ExportButton {
       }
     };
 
-    container.addEventListener("pointerdown", down, true);
-    container.addEventListener("pointermove", move, true);
-    container.addEventListener("pointerup", up, true);
-    container.addEventListener("pointercancel", cleanup, true);
+    const capture = { capture: true, signal };
+    container.addEventListener("pointerdown", down, capture);
+    container.addEventListener("pointermove", move, capture);
+    container.addEventListener("pointerup", up, capture);
+    container.addEventListener("pointercancel", cleanup, capture);
     this.cancel = cleanup;
   }
 }
