@@ -1,6 +1,6 @@
 const MAX_LAYERS = 5;
 const LAYER_KEYS = ["before", "after", "filter", "color", "gradient"];
-const APP_KEYS = ["size", "basemap", "rasterUrl"];
+const APP_KEYS = ["basemap", "rasterUrl"];
 
 function readUrlHash() {
   const app = {};
@@ -205,6 +205,12 @@ const gradientsByName = Object.fromEntries(
   GRADIENT_PRESETS.map((p) => [p.name, p]),
 );
 
+const tileUrl = ({ state }) =>
+  `/tile/{z}/{x}/{y}${app.resolution}?${state.$queryString}`;
+
+const setTiles = (layer) =>
+  map.getSource(layer.id)?.setTiles([tileUrl(layer)]);
+
 let nextLayerId = 0;
 
 function createLayer({ color, gradient, ...params }) {
@@ -227,7 +233,6 @@ function createLayer({ color, gradient, ...params }) {
     $stops: ({ color, gradient }) => gradient ?? gradientsByName[color].stops,
     $queryString: ({ before, after, filter, color, gradient }) =>
       encodeQueryString({ before, after, filter, color, gradient }),
-    $tileUrl: ({ $queryString }) => "/tile/{z}/{x}/{y}{ratio}?" + $queryString,
   });
 
   const id = `hotpot-${nextLayerId++}`;
@@ -241,9 +246,7 @@ function createLayer({ color, gradient, ...params }) {
   state
     .listen(FILTER_KEYS, () => syncFilterSelection(state))
     .listen(["$stops"], ({ $stops }) => editor.setValue($stops))
-    .listen(["$tileUrl"], ({ $tileUrl }) => {
-      map.getSource(id)?.setTiles([$tileUrl]);
-    })
+    .listen(["$queryString"], () => setTiles(layer))
     .listen(["visible"], ({ visible }) => {
       if (!map.getLayer(id)) return;
       map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
@@ -271,20 +274,17 @@ function removeLayer(layer) {
 function bindMapLayers() {
   let styleReady = false;
 
-  const isStale = (id) =>
-    !app.layers.some((l) => l.id === id) ||
-    map.getSource(id).tileSize !== +app.size;
-
   const sync = () => {
     if (!styleReady) return;
     for (const id of map.getLayersOrder()) {
-      if (id.startsWith("hotpot-") && isStale(id)) {
+      if (id.startsWith("hotpot-") && !app.layers.some((l) => l.id === id)) {
         map.removeLayer(id);
         map.removeSource(id);
       }
     }
     const beforeId = map.getLayer("selection") ? "selection" : undefined;
-    for (const { id, state } of app.layers) {
+    for (const layer of app.layers) {
+      const { id, state } = layer;
       if (map.getSource(id)) {
         map.moveLayer(id, beforeId);
         continue;
@@ -292,8 +292,8 @@ function bindMapLayers() {
       map
         .addSource(id, {
           type: "raster",
-          tiles: [state.$tileUrl],
-          tileSize: +app.size,
+          tiles: [tileUrl(layer)],
+          tileSize: 512,
           minzoom: 0,
           maxzoom: 16,
         })
@@ -326,7 +326,8 @@ function bindMapLayers() {
         }),
       });
     })
-    .listen(["layers", "size"], sync);
+    .listen(["layers"], sync)
+    .listen(["resolution"], () => app.layers.forEach(setTiles));
 }
 
 const {
@@ -651,8 +652,7 @@ function LayerTabs() {
   }, 1500);
   const copyTileUrl = async () => {
     const url =
-      window.location.origin +
-      app.activeLayer.state.$tileUrl.replace("{ratio}", "");
+      window.location.origin + tileUrl(app.activeLayer).replace("{ratio}", "");
     if (navigator.share) {
       await navigator.share({ url });
     } else {
@@ -825,15 +825,20 @@ function GlobalSettings() {
     ]),
 
     div({ class: "form-row" }, [
-      label({ for: "size" }, "Tile Size"),
+      label({ for: "resolution" }, "Resolution"),
       select(
         {
-          name: "size",
-          id: "size",
-          value: app.size,
-          oninput: (ev) => (app.size = ev.target.value),
+          name: "resolution",
+          id: "resolution",
+          value: app.resolution,
+          oninput: (ev) => (app.resolution = ev.target.value),
         },
-        [option({ value: "256" }, "256px"), option({ value: "512" }, "512px")],
+        [
+          option({ value: "{ratio}" }, "Auto"),
+          option({ value: "@small" }, "1x"),
+          option({ value: "@1x" }, "2x"),
+          option({ value: "@2x" }, "4x"),
+        ],
       ),
     ]),
   ]);
@@ -906,7 +911,7 @@ const map = new maplibregl.Map({
 const hash = readUrlHash();
 
 const app = livewire.state({
-  size: "512",
+  resolution: "{ratio}",
   basemap: "dark",
   rasterUrl: null,
   ...hash.app,
