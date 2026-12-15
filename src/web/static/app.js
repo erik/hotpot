@@ -169,9 +169,9 @@ const filterKey = (values) =>
   JSON.stringify(FILTER_KEYS.map((k) => values[k] || null));
 const ALL_ACTIVITIES = filterKey({});
 
-function loadSavedFilters() {
+function loadSaved(key) {
   try {
-    return JSON.parse(window.localStorage.getItem("saved-filters")) ?? [];
+    return JSON.parse(window.localStorage.getItem(key)) ?? [];
   } catch {
     return [];
   }
@@ -535,6 +535,24 @@ function GradientRow({ state, editor }, fieldId) {
     hideCopied();
   };
 
+  const savedName = () =>
+    app.savedGradients.find((g) => g.gradient === state.gradient)?.name;
+
+  const saveGradient = () => {
+    const name = window.prompt("Save gradient as")?.trim();
+    if (!name) return;
+    app.savedGradients = [
+      ...app.savedGradients.filter((g) => g.name !== name),
+      { name, gradient: formatGradient(editor.stops) },
+    ];
+  };
+
+  const deleteGradient = () => {
+    app.savedGradients = app.savedGradients.filter(
+      (g) => g.gradient !== state.gradient,
+    );
+  };
+
   // "blue-red" => "Blue/Red"
   const presetLabel = (name) =>
     name.replace(
@@ -546,25 +564,52 @@ function GradientRow({ state, editor }, fieldId) {
     {
       id: fieldId("preset-select"),
       onchange: (ev) => {
-        const color = ev.target.value;
-        state.color = color;
-        state.gradient = null;
-        if (app.layers.length > 1 || app.basemapModified) return;
-        const { theme } = gradientsByName[color];
-        app.basemap = basemapForTheme(app.basemap, theme);
+        const { value } = ev.target;
+        const preset = gradientsByName[value];
+        if (preset) {
+          state.color = value;
+          state.gradient = null;
+        } else {
+          state.gradient = value;
+          state.color = null;
+        }
+        if (preset && app.layers.length === 1 && !app.basemapModified) {
+          app.basemap = basemapForTheme(app.basemap, preset.theme);
+        }
       },
-      value: () => state.color ?? "custom",
     },
-    [
-      option({ value: "custom", disabled: true, hidden: true }, "Custom"),
+    () => [
+      option(
+        {
+          value: "custom",
+          disabled: true,
+          hidden: true,
+          selected: !state.color && !savedName(),
+        },
+        "Custom",
+      ),
       ...BASEMAP_GROUPS.map(({ theme, label }) =>
         optgroup(
           { label },
           GRADIENT_PRESETS.filter((p) => p.theme === theme).map((p) =>
-            option({ value: p.name }, presetLabel(p.name)),
+            option(
+              { value: p.name, selected: p.name === state.color },
+              presetLabel(p.name),
+            ),
           ),
         ),
       ),
+      app.savedGradients.length
+        ? optgroup(
+            { label: "Saved" },
+            app.savedGradients.map((g) =>
+              option(
+                { value: g.gradient, selected: g.gradient === state.gradient },
+                g.name,
+              ),
+            ),
+          )
+        : null,
     ],
   );
 
@@ -585,6 +630,15 @@ function GradientRow({ state, editor }, fieldId) {
     ]),
     presetSelect,
     editor.element,
+    button(
+      {
+        type: "button",
+        class: "modal-link gradient-action",
+        hidden: () => !!state.color,
+        onclick: () => (savedName() ? deleteGradient() : saveGradient()),
+      },
+      () => (savedName() ? "Delete" : "Save"),
+    ),
   ]);
 }
 
@@ -858,7 +912,8 @@ const app = livewire.state({
   ...hash.app,
   basemapModified: false,
   settingsOpen: false,
-  savedFilters: loadSavedFilters(),
+  savedFilters: loadSaved("saved-filters"),
+  savedGradients: loadSaved("saved-gradients"),
   layers: [],
   activeLayer: null,
 
@@ -896,6 +951,12 @@ app
   .listen(["savedFilters"], ({ savedFilters, layers }) => {
     window.localStorage.setItem("saved-filters", JSON.stringify(savedFilters));
     layers.forEach((l) => syncFilterSelection(l.state));
+  })
+  .listen(["savedGradients"], ({ savedGradients }) => {
+    window.localStorage.setItem(
+      "saved-gradients",
+      JSON.stringify(savedGradients),
+    );
   })
   .listen(["layers"], ({ layers }) =>
     exportButton?.setDisabled(layers.length > 1),

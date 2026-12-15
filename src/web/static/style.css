@@ -513,6 +513,10 @@ body {
         gap: 0.25rem;
     }
 
+    .gradient-action {
+        justify-self: end;
+    }
+
     .activity-count-row {
         white-space: nowrap;
         display: flex;

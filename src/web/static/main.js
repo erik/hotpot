@@ -1199,22 +1199,14 @@ class GradientEditor {
       unsafeHTML`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9a1.5 1.5 0 0 0 1.5 1.4h3.6a1.5 1.5 0 0 0 1.5-1.4L12 4M6.75 7v4.5M9.25 7v4.5" /></svg>`,
     );
 
-    this.panel = div(
-      {
-        class: "__panel",
-        onkeydown: (ev) => {
-          if (ev.key === "Escape") this.select(null);
-        },
-      },
-      [
-        div({ class: "__row" }, [
-          this.colorInput,
-          label({ class: "__value" }, [this.valueInput, "+ visits"]),
-          this.removeButton,
-        ]),
-        label({ class: "__alpha" }, ["Opacity", this.opacityInput]),
-      ],
-    );
+    this.panel = div({ class: "__panel" }, [
+      div({ class: "__row" }, [
+        this.colorInput,
+        label({ class: "__value" }, [this.valueInput, "+ visits"]),
+        this.removeButton,
+      ]),
+      label({ class: "__alpha" }, ["Opacity", this.opacityInput]),
+    ]);
 
     this.element = div({ class: "gradient-editor" }, [this.track, this.panel]);
   }
@@ -1276,16 +1268,24 @@ class GradientEditor {
 
   select(stop) {
     if (document.activeElement === this.valueInput) this.valueInput.blur();
-    this.outsideClick?.abort();
+    this.selectionListeners?.abort();
     this.activeStop = stop;
     if (stop) {
-      this.outsideClick = new AbortController();
+      this.selectionListeners = new AbortController();
+      const { signal } = this.selectionListeners;
       document.addEventListener(
         "pointerdown",
         (ev) => {
           if (!this.element.contains(ev.target)) this.select(null);
         },
-        { signal: this.outsideClick.signal },
+        { signal },
+      );
+      document.addEventListener(
+        "keydown",
+        (ev) => {
+          if (ev.key === "Escape") this.select(null);
+        },
+        { signal },
       );
     }
     this.render();
