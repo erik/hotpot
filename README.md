@@ -18,13 +18,21 @@ data, tiles render in a few milliseconds.
 # Pull the pre-built container from GitHub Container Registry
 docker pull ghcr.io/erik/hotpot
 
-# Or build the Docker image yourself
-docker build -t ghcr.io/erik/hotpot .
-
 # Or build from source
-cargo build --release
+cargo install --git https://github.com/erik/hotpot
+
+# Import activities from a directory
+hotpot import path/to/activities
 
 # When using Docker, always mount a volume at /data for the database
+docker run -v ./data:/data                     \
+           -v ./path/to/activities:/activities \
+           ghcr.io/erik/hotpot                 \
+           import /activities
+
+# Run the tile server
+hotpot serve
+
 docker run -p 8080:8080 -v ./data:/data ghcr.io/erik/hotpot
 
 # Visit http://localhost:8080 to browse the map
