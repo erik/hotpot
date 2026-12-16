@@ -2,11 +2,8 @@ FROM rust:1-slim-trixie AS builder
 
 WORKDIR /build
 
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
-    cmake \
-    git \
-    libssl-dev \
     libsqlite3-dev \
     pkg-config \
     && rm -rf /var/lib/apt/lists/*
@@ -19,18 +16,19 @@ COPY build.rs ./
 COPY benches ./benches
 COPY src ./src
 
-RUN cargo build --release
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/build/target \
+    cargo build --release --locked && cp target/release/hotpot /hotpot
 
 FROM debian:trixie-slim
 
 # Debian slim images don't have certs available.
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
-    libsqlite3-dev \
-    libssl-dev \
+    libsqlite3-0 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /build/target/release/hotpot /usr/local/bin/hotpot
+COPY --from=builder /hotpot /usr/local/bin/hotpot
 
 ENV HOTPOT_HOST=0.0.0.0
 ENV HOTPOT_DB=/data/hotpot.sqlite3
