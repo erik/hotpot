@@ -1050,6 +1050,7 @@ dependencies = [
  "geo-types",
  "gpx",
  "indicatif",
+ "js-sys",
  "line_drawing",
  "png",
  "polyline",
@@ -1061,6 +1062,9 @@ dependencies = [
  "rust-embed",
  "serde",
  "serde_json",
+ "serde_urlencoded",
+ "sqlite-wasm-rs",
+ "sqlite-wasm-vfs",
  "tcx",
  "tempfile",
  "time",
@@ -1070,6 +1074,8 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "walkdir",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "zip",
 ]
 
@@ -2575,7 +2581,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
 dependencies = [
  "cc",
+ "js-sys",
  "rsqlite-vfs",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "sqlite-wasm-vfs"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "11859fbd5ce417c37e9e8c1993b55b9dc21ea7dd6452ba9097115f06e54a7e4a"
+dependencies = [
+ "futures-util",
+ "js-sys",
+ "rsqlite-vfs",
+ "thiserror 2.0.21",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

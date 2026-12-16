@@ -13,6 +13,7 @@ use fitparser::profile::MesgNum;
 use flate2::read::GzDecoder;
 use geo::{Distance, Euclidean, MapCoords, Simplify};
 use geo_types::{LineString, MultiLineString, Point};
+#[cfg(not(target_arch = "wasm32"))]
 use indicatif::{ParallelProgressIterator, ProgressBar};
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use rusqlite::params;
@@ -814,6 +815,7 @@ pub fn known_files(conn: &rusqlite::Connection) -> Result<HashSet<String>> {
     Ok(files)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn import_path(
     path: &Path,
     db: &Database,

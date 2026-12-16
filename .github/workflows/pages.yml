@@ -1,0 +1,38 @@
+name: Deploy wasm build to Pages
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y llvm
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-cli-0.2.130
+      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: cargo rustc --lib --release --target wasm32-unknown-unknown --crate-type cdylib
+      - run: wasm-bindgen --target web --no-typescript --out-dir src/web/wasm/pkg target/wasm32-unknown-unknown/release/hotpot.wasm
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: src/web/wasm
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

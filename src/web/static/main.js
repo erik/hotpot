@@ -1,3 +1,17 @@
+const backend = {
+  tileUrl: "/tile",
+  activityCount: (qs) => fetch(`/api/activity-count?${qs}`),
+  inspect: (qs, signal) => fetch(`/api/activities/inspect?${qs}`, { signal }),
+  upload: (body, headers) => fetch("/upload", { method: "POST", body, headers }),
+  render: (qs) => {
+    const url = `/render?${qs}`;
+    // Mobile browsers may block the popup since pointerup isn't always a user gesture
+    if (!window.open(url, "_blank")) {
+      window.location.assign(url);
+    }
+  },
+};
+
 // Tiny no-dependency reactive state/DOM mutation
 const livewire = (() => {
   let currentEffect = null;
@@ -216,6 +230,7 @@ function createUploadModal() {
 
     onComplete() {
       state.uploading = false;
+      app.layers.forEach(setTiles);
     },
   });
 
@@ -341,12 +356,8 @@ class FileUploader {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      res = await fetch("/upload", {
-        method: "POST",
-        body: formData,
-        headers: {
-          Authorization: `Bearer ${this.token}`,
-        },
+      res = await backend.upload(formData, {
+        Authorization: `Bearer ${this.token}`,
       });
     } catch (err) {
       // NOTE: Can be triggered by backend returning an error before consuming
@@ -589,11 +600,7 @@ class ExportButton {
           : [Math.round(2000 / aspectRatio), 2000];
 
       const qs = encodeQueryString({ bounds: bbox, width, height });
-      const renderUrl = `/render?${qs}&${this.queryString()}`;
-      // Mobile browsers may block the popup since pointerup isn't always a user gesture
-      if (!window.open(renderUrl, "_blank")) {
-        window.location.assign(renderUrl);
-      }
+      backend.render(`${qs}&${this.queryString()}`);
     };
 
     const capture = { capture: true, signal };
@@ -732,9 +739,9 @@ class ActivityInspector {
 
     let data = EMPTY_COLLECTION;
     try {
-      const res = await fetch(
-        `/api/activities/inspect?${qs}&${layerQueryString}`,
-        { signal: request.signal },
+      const res = await backend.inspect(
+        `${qs}&${layerQueryString}`,
+        request.signal,
       );
 
       if (!res.ok) {
