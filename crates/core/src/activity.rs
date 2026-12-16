@@ -3,25 +3,19 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use csv::StringRecord;
 use fitparser::de::{DecodeOption, FitObject, FitStreamProcessor};
 use fitparser::profile::MesgNum;
 use flate2::read::GzDecoder;
 use geo::{Distance, Euclidean, MapCoords, Simplify};
 use geo_types::{LineString, MultiLineString, Point};
-#[cfg(not(target_arch = "wasm32"))]
-use indicatif::{ParallelProgressIterator, ProgressBar};
-use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use rusqlite::params;
 use time::{OffsetDateTime, UtcOffset};
-use walkdir::WalkDir;
 
 use crate::db;
-use crate::db::{Config, Database, encode_line};
+use crate::db::encode_line;
 use crate::tile::{BBox, LngLat, Tile, WebMercator};
 use crate::track_stats::{PAUSE_THRESHOLD_SECS, TrackPoint, TrackStats};
 
@@ -707,7 +701,7 @@ impl PropertySource {
         })
     }
 
-    fn file_key(&self, path: &Path) -> Option<String> {
+    pub fn file_key(&self, path: &Path) -> Option<String> {
         // When we're importing from a Strava activity export, normalize the
         // file names so that we can de-dupe imports more effectively later (via
         // API or some such).
@@ -738,7 +732,7 @@ impl PropertySource {
     }
 
     /// Merge properties from the attribute source into the activity.
-    fn enrich(&self, path: &Path, activity: &mut RawActivity) {
+    pub fn enrich(&self, path: &Path, activity: &mut RawActivity) {
         let Some(props) = self.lookup_props(path) else {
             // We'll get here if there are activities in the import directory which don't have
             // a corresponding line in the metadata file.
@@ -772,106 +766,10 @@ pub fn known_files(conn: &rusqlite::Connection) -> Result<HashSet<String>> {
     Ok(files)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub fn import_path(
-    path: &Path,
-    db: &crate::pool::Pool,
-    config: &Config,
-    prop_source: &PropertySource,
-    bar: &ProgressBar,
-) -> Result<()> {
-    let mut conn = db.connection()?;
-
-    // Skip any files that are already in the database.
-    let known_files = known_files(&conn)?;
-
-    let imported = AtomicU32::new(0);
-    let skipped = AtomicU32::new(0);
-    let failed = AtomicU32::new(0);
-
-    let files: Vec<_> = WalkDir::new(path)
-        .into_iter()
-        .filter_map(|entry| {
-            let entry = entry.ok().take_if(|e| e.file_type().is_file())?;
-            let path = entry.into_path();
-            let file_key = prop_source.file_key(&path)?;
-            if known_files.contains(&file_key) {
-                tracing::debug!(?path, "skipping, already imported");
-                skipped.fetch_add(1, Ordering::Relaxed);
-                return None;
-            }
-            Some((path, file_key))
-        })
-        .collect();
-    bar.set_length(files.len() as u64);
-
-    let (tx, rx) = mpsc::sync_channel::<(String, RawActivity)>(64);
-
-    // Read activity files in parallel, but write to DB sequentially to avoid
-    // lock contention.
-    std::thread::scope(|scope| {
-        let write_thread = scope.spawn(|| -> Result<()> {
-            for (file_key, activity) in rx {
-                upsert(&mut conn, &file_key, activity, config)
-                    .with_context(|| format!("failed to import {file_key}"))?;
-
-                imported.fetch_add(1, Ordering::Relaxed);
-            }
-            Ok(())
-        });
-
-        let read_result = files
-            .into_par_iter()
-            .progress_with(bar.clone())
-            .filter_map(|(path, file_key)| {
-                let activity = read_file(&path)
-                    .inspect_err(|err| {
-                        bar.suspend(|| tracing::error!(?path, ?err, "failed to read activity"));
-                        failed.fetch_add(1, Ordering::Relaxed);
-                    })
-                    .inspect(|activity| {
-                        if activity.is_none() {
-                            tracing::debug!(?path, "skipping, no track data");
-                            skipped.fetch_add(1, Ordering::Relaxed);
-                        }
-                    })
-                    .ok()??;
-
-                Some((path, file_key, activity))
-            })
-            .try_for_each_with(tx, |tx, (path, file_key, mut activity)| {
-                tracing::debug!(?path, "importing activity");
-
-                // Merge with activity properties
-                prop_source.enrich(&path, &mut activity);
-
-                tx.send((file_key, activity))
-                    .map_err(|_| anyhow!("DB writer finished before activity reader"))
-            });
-
-        let write_result = write_thread.join().expect("db writer thread panicked");
-        write_result.and(read_result)
-    })?;
-
-    // Update table statistics post-import
-    conn.execute_batch("ANALYZE;")?;
-
-    bar.finish_and_clear();
-    tracing::info!(
-        ?imported,
-        ?skipped,
-        ?failed,
-        ?path,
-        elapsed = ?bar.elapsed(),
-        "finished"
-    );
-
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::Database;
 
     #[test]
     fn test_get_file_type_ignores_case() {

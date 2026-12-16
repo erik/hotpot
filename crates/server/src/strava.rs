@@ -13,12 +13,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::OffsetDateTime;
 
-use crate::activity;
-use crate::activity::RawActivity;
-use crate::db::Database;
+use hotpot_core::activity;
+use hotpot_core::activity::RawActivity;
+use hotpot_core::db::Database;
+use hotpot_core::track_stats::METERS_PER_SEC_TO_KMH;
+
 use crate::external::unwrap_response;
 use crate::pool::Pool;
-use crate::track_stats::METERS_PER_SEC_TO_KMH;
 use crate::web::AppState;
 
 #[derive(Deserialize)]

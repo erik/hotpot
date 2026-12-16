@@ -1043,15 +1043,9 @@ dependencies = [
  "axum-extra",
  "clap",
  "criterion",
- "csv",
- "fitparser",
- "flate2",
- "geo",
  "geo-types",
- "gpx",
+ "hotpot-core",
  "indicatif",
- "line_drawing",
- "png",
  "polyline",
  "r2d2",
  "r2d2_sqlite",
@@ -1061,9 +1055,6 @@ dependencies = [
  "rust-embed",
  "serde",
  "serde_json",
- "sqlite-wasm-rs",
- "sqlite-wasm-vfs",
- "tcx",
  "tempfile",
  "time",
  "tokio",
@@ -1072,9 +1063,44 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "walkdir",
+ "zip",
+]
+
+[[package]]
+name = "hotpot-core"
+version = "0.5.2"
+dependencies = [
+ "anyhow",
+ "csv",
+ "fitparser",
+ "flate2",
+ "geo",
+ "geo-types",
+ "gpx",
+ "line_drawing",
+ "png",
+ "rayon",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tcx",
+ "time",
+ "tracing",
+]
+
+[[package]]
+name = "hotpot-wasm"
+version = "0.5.2"
+dependencies = [
+ "hotpot-core",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sqlite-wasm-rs",
+ "sqlite-wasm-vfs",
+ "time",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "zip",
 ]
 
 [[package]]

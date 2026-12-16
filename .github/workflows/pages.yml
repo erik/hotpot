@@ -17,8 +17,8 @@ jobs:
           path: ~/.cargo/bin/wasm-bindgen
           key: wasm-bindgen-cli-0.2.130
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
-      - run: cargo build --lib --release --target wasm32-unknown-unknown
-      - run: wasm-bindgen --target web --no-typescript --out-dir web/pkg target/wasm32-unknown-unknown/release/hotpot.wasm
+      - run: cargo build -p hotpot-wasm --release --target wasm32-unknown-unknown
+      - run: wasm-bindgen --target web --no-typescript --out-name hotpot --out-dir web/pkg target/wasm32-unknown-unknown/release/hotpot_wasm.wasm
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web

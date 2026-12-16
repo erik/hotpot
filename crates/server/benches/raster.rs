@@ -3,11 +3,11 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use hotpot::db::{ActivityFilter, Config, Database};
-use hotpot::filter::PropertyFilter;
 use hotpot::pool::Pool;
-use hotpot::raster::{PINKISH, rasterize_tile, render_view};
-use hotpot::tile::{BBox, Tile, WebMercator, WebMercatorViewport};
+use hotpot_core::db::{ActivityFilter, Config, Database};
+use hotpot_core::filter::PropertyFilter;
+use hotpot_core::raster::{PINKISH, rasterize_tile, render_view};
+use hotpot_core::tile::{BBox, Tile, WebMercator, WebMercatorViewport};
 use rusqlite::Row;
 use time::Date;
 

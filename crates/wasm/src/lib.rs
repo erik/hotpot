@@ -6,11 +6,11 @@ use sqlite_wasm_rs::WasmOsCallback;
 use sqlite_wasm_vfs::sahpool::{OpfsSAHPoolCfgBuilder, install};
 use wasm_bindgen::prelude::*;
 
-use crate::db::{self, Config, Database};
-use crate::params::{FilterParams, StyleParams, TileYParam};
-use crate::raster;
-use crate::tile::Tile;
-use crate::{activity, inspect};
+use hotpot_core::db::{self, Config, Database};
+use hotpot_core::params::{FilterParams, StyleParams, TileYParam};
+use hotpot_core::raster;
+use hotpot_core::tile::Tile;
+use hotpot_core::{activity, inspect};
 
 fn js(err: impl std::fmt::Display) -> JsError {
     JsError::new(&format!("{err:#}"))

@@ -21,5 +21,5 @@ fn main() {
 
     println!("cargo:rustc-env=VERSION_STRING={}", version);
     println!("cargo:rerun-if-changed=Cargo.toml");
-    println!("cargo:rerun-if-changed=.git/HEAD");
+    println!("cargo:rerun-if-changed=../../.git/HEAD");
 }

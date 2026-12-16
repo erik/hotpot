@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::Result;
 use r2d2_sqlite::SqliteConnectionManager;
 
-use crate::db::{Database, init};
+use hotpot_core::db::{Database, init};
 
 #[derive(Clone)]
 pub struct Pool(r2d2::Pool<SqliteConnectionManager>);

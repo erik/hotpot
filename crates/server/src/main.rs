@@ -3,25 +3,30 @@ use std::fmt::{Debug, Display};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::ops::RangeBounds;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc;
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use clap::{Args, Parser, Subcommand};
-use indicatif::{ProgressBar, ProgressStyle};
+use indicatif::{ParallelProgressIterator, ProgressBar, ProgressStyle};
+use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use time::Date;
+use walkdir::WalkDir;
 
-use hotpot::activity::PropertySource;
+use hotpot_core::activity::{PropertySource, RawActivity, known_files, read_file, upsert};
+use hotpot_core::db::{ActivityFilter, Config, Database};
+use hotpot_core::filter::PropertyFilter;
+use hotpot_core::raster::{LinearGradient, PINKISH};
+use hotpot_core::tile::WebMercatorViewport;
+use hotpot_core::tile::{LngLat, Tile};
+use hotpot_core::{date, db, raster};
 
-use hotpot::db::{ActivityFilter, Database};
 use hotpot::external::garmin::{GarminAuth, GarminClient};
 use hotpot::external::intervals_icu::{IntervalsIcuAuth, IntervalsIcuClient};
-use hotpot::filter::PropertyFilter;
 use hotpot::pool::Pool;
-use hotpot::raster::{LinearGradient, PINKISH};
-use hotpot::tile::WebMercatorViewport;
-use hotpot::tile::{LngLat, Tile};
 
 pub use hotpot::*;
 
@@ -467,7 +472,103 @@ fn command_import_activities(global: GlobalOpts, args: ImportCmdArgs) -> Result<
     };
     bar.enable_steady_tick(Duration::from_millis(100));
 
-    activity::import_path(&path, &db, &config, &prop_source, &bar)
+    import_path(&path, &db, &config, &prop_source, &bar)
+}
+
+fn import_path(
+    path: &Path,
+    db: &Pool,
+    config: &Config,
+    prop_source: &PropertySource,
+    bar: &ProgressBar,
+) -> Result<()> {
+    let mut conn = db.connection()?;
+
+    // Skip any files that are already in the database.
+    let known_files = known_files(&conn)?;
+
+    let imported = AtomicU32::new(0);
+    let skipped = AtomicU32::new(0);
+    let failed = AtomicU32::new(0);
+
+    let files: Vec<_> = WalkDir::new(path)
+        .into_iter()
+        .filter_map(|entry| {
+            let entry = entry.ok().take_if(|e| e.file_type().is_file())?;
+            let path = entry.into_path();
+            let file_key = prop_source.file_key(&path)?;
+            if known_files.contains(&file_key) {
+                tracing::debug!(?path, "skipping, already imported");
+                skipped.fetch_add(1, Ordering::Relaxed);
+                return None;
+            }
+            Some((path, file_key))
+        })
+        .collect();
+    bar.set_length(files.len() as u64);
+
+    let (tx, rx) = mpsc::sync_channel::<(String, RawActivity)>(64);
+
+    // Read activity files in parallel, but write to DB sequentially to avoid
+    // lock contention.
+    std::thread::scope(|scope| {
+        let write_thread = scope.spawn(|| -> Result<()> {
+            for (file_key, activity) in rx {
+                upsert(&mut conn, &file_key, activity, config)
+                    .with_context(|| format!("failed to import {file_key}"))?;
+
+                imported.fetch_add(1, Ordering::Relaxed);
+            }
+            Ok(())
+        });
+
+        let read_result = files
+            .into_par_iter()
+            .progress_with(bar.clone())
+            .filter_map(|(path, file_key)| {
+                let activity = read_file(&path)
+                    .inspect_err(|err| {
+                        bar.suspend(|| tracing::error!(?path, ?err, "failed to read activity"));
+                        failed.fetch_add(1, Ordering::Relaxed);
+                    })
+                    .inspect(|activity| {
+                        if activity.is_none() {
+                            tracing::debug!(?path, "skipping, no track data");
+                            skipped.fetch_add(1, Ordering::Relaxed);
+                        }
+                    })
+                    .ok()??;
+
+                Some((path, file_key, activity))
+            })
+            .try_for_each_with(tx, |tx, (path, file_key, mut activity)| {
+                tracing::debug!(?path, "importing activity");
+
+                // Merge with activity properties
+                prop_source.enrich(&path, &mut activity);
+
+                tx.send((file_key, activity))
+                    .map_err(|_| anyhow!("DB writer finished before activity reader"))
+            });
+
+        let write_result = write_thread.join().expect("db writer thread panicked");
+        write_result.and(read_result)
+    })?;
+
+    // Update table statistics post-import
+    conn.execute_batch("ANALYZE;")?;
+
+    bar.finish_and_clear();
+    tracing::info!(
+        ?imported,
+        ?skipped,
+        ?failed,
+        ?path,
+        elapsed = ?bar.elapsed(),
+        "finished"
+    );
+
+    Ok(())
 }
 
 fn command_render_tile(global: GlobalOpts, args: TileCmdArgs) -> Result<()> {

@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use time::{Date, OffsetDateTime};
 
-use crate::activity::{self, RawActivity};
-use crate::date::YYYY_MM_DD;
-use crate::db::{self, Database};
+use hotpot_core::activity::{self, RawActivity};
+use hotpot_core::date::YYYY_MM_DD;
+use hotpot_core::db::{self, Database};
+
 use crate::external::{check_status, unwrap_response};
 
 const BASE_URL: &str = "https://intervals.icu/api/v1";

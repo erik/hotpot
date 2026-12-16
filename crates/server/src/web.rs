@@ -23,15 +23,16 @@ use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::{DefaultOnFailure, TraceLayer};
 use tracing::Level;
 
-use crate::db::{ActivityFilter, Config as DbConfig, Database};
+use hotpot_core::db::{ActivityFilter, Config as DbConfig, Database};
+use hotpot_core::params::{FilterParams, StyleParams, TileYParam};
+use hotpot_core::tile::Tile;
+use hotpot_core::{activity, inspect, raster};
+
 use crate::external::garmin::{GarminAuth, GarminClient};
 use crate::external::intervals_icu::{IntervalsIcuAuth, IntervalsIcuClient};
-use crate::params::{FilterParams, StyleParams, TileYParam};
 use crate::pool::Pool;
 use crate::strava;
 use crate::strava::StravaAuth;
-use crate::tile::Tile;
-use crate::{activity, inspect, raster};
 
 #[derive(Clone)]
 pub struct Config {

@@ -12,13 +12,11 @@ ARG GIT_HASH
 ENV GIT_HASH=${GIT_HASH}
 
 COPY Cargo.toml Cargo.lock ./
-COPY build.rs ./
-COPY benches ./benches
-COPY src ./src
+COPY crates ./crates
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
-    cargo build --release --locked && cp target/release/hotpot /hotpot
+    cargo build --release --locked -p hotpot && cp target/release/hotpot /hotpot
 
 FROM debian:trixie-slim
 
