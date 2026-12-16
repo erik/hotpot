@@ -207,9 +207,7 @@ const gradientsByName = Object.fromEntries(
 
 const tileUrl = ({ state }) =>
   `/tile/{z}/{x}/{y}${app.resolution}?${state.$queryString}`;
-
-const setTiles = (layer) =>
-  map.getSource(layer.id)?.setTiles([tileUrl(layer)]);
+const setTiles = (layer) => map.getSource(layer.id)?.setTiles([tileUrl(layer)]);
 
 let nextLayerId = 0;
 
@@ -650,15 +648,11 @@ function LayerTabs() {
   const hideCopied = debounce(() => {
     view.copied = false;
   }, 1500);
-  const copyTileUrl = async () => {
-    const url =
-      window.location.origin + tileUrl(app.activeLayer).replace("{ratio}", "");
-    if (navigator.share) {
-      await navigator.share({ url });
-    } else {
-      await navigator.clipboard.writeText(url);
-    }
+  const absoluteTileUrl = () =>
+    window.location.origin + tileUrl(app.activeLayer).replace("{ratio}", "");
 
+  const copyTileUrl = async () => {
+    await navigator.clipboard.writeText(absoluteTileUrl());
     view.copied = true;
     hideCopied();
   };
@@ -678,14 +672,61 @@ function LayerTabs() {
     "+",
   );
 
-  const copyButton = button(
+  const shareTargets = [
+    {
+      name: "OpenStreetMap iD",
+      href: (url) => {
+        const { lng, lat } = map.getCenter();
+        const zoom = (map.getZoom() + 1).toFixed(2);
+        return `https://www.openstreetmap.org/edit?editor=id#map=${zoom}/${lat.toFixed(5)}/${lng.toFixed(5)}&background=custom:${encodeURIComponent(url)}`;
+      },
+    },
+    {
+      name: "JOSM",
+      href: (url) =>
+        `http://127.0.0.1:8111/imagery?${new URLSearchParams({ title: "Hotpot", type: "tms", url })}`,
+    },
+  ];
+
+  const shareMenu = div({ class: "share-menu", popover: "auto" }, [
+    ...shareTargets.map(({ name, href }) =>
+      button(
+        {
+          type: "button",
+          onclick: () => {
+            window.open(href(absoluteTileUrl()), "_blank", "noopener");
+            shareMenu.hidePopover();
+          },
+        },
+        `Open in ${name}`,
+      ),
+    ),
+    button(
+      {
+        type: "button",
+        hidden: !navigator.share,
+        onclick: () => navigator.share({ url: absoluteTileUrl() }),
+      },
+      "Share…",
+    ),
+    button(
+      {
+        type: "button",
+        title: "XYZ tile URL for QGIS, JOSM, etc.",
+        onclick: copyTileUrl,
+      },
+      () => (view.copied ? "Copied!" : "Copy tile URL"),
+    ),
+  ]);
+
+  const shareButton = button(
     {
       type: "button",
-      class: "__copy-url",
-      title: "Copy the selected layer's XYZ tile URL for use in QGIS, JOSM, etc.",
-      onclick: copyTileUrl,
+      class: "__share",
+      title: "Share the selected layer",
+      popoverTargetElement: shareMenu,
     },
-    () => (view.copied ? "Copied!" : "Copy tile URL"),
+    unsafeHTML`<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10V1.5M5 4.5l3-3 3 3" /><path d="M5.5 7H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 15h8a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 12 7h-1.5" /></svg>`,
   );
 
   const startDrag = (ev, layer) => {
@@ -783,7 +824,8 @@ function LayerTabs() {
       ),
     ),
     addButton,
-    copyButton,
+    shareButton,
+    shareMenu,
   ]);
 }
 
