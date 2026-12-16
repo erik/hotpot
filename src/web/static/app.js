@@ -317,6 +317,7 @@ function bindMapLayers() {
     .listen(["$style"], ({ $style }) => {
       styleReady = false;
       map.setStyle($style, {
+        diff: false,
         transformStyle: (prev, next) => ({
           ...next,
           projection: prev?.projection ?? { type: "mercator" },
