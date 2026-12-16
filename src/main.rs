@@ -192,11 +192,11 @@ struct RenderCmdArgs {
 #[derive(Args)]
 struct ServeCmdArgs {
     /// Host to listen on.
-    #[arg(short = 'H', long, default_value = "127.0.0.1")]
+    #[arg(short = 'H', long, env = "HOTPOT_HOST", default_value = "127.0.0.1")]
     host: String,
 
     /// Port to listen on.
-    #[arg(short, long, default_value = "8080")]
+    #[arg(short, long, env = "HOTPOT_PORT", default_value = "8080")]
     port: u16,
 
     /// Allow uploading new activities via `/upload` endpoint.
@@ -302,6 +302,7 @@ struct GlobalOpts {
     #[arg(
         short = 'D',
         long = "db",
+        env = "HOTPOT_DB",
         default_value = "./hotpot.sqlite3",
         conflicts_with = "in_memory"
     )]

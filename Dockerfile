@@ -32,15 +32,18 @@ RUN apt-get update && apt-get install -y \
 
 COPY --from=builder /build/target/release/hotpot /usr/local/bin/hotpot
 
+ENV HOTPOT_HOST=0.0.0.0
+ENV HOTPOT_DB=/data/hotpot.sqlite3
+
 ENTRYPOINT ["hotpot"]
-CMD ["--db", "/data/hotpot.sqlite3", "serve", "--host", "0.0.0.0", "--inspect"]
+CMD ["serve", "--inspect"]
 
 EXPOSE 8080
 
-# REQUIRED (--strava-webhook)
+# REQUIRED (for --strava-webhook)
 #  - ENV STRAVA_CLIENT_ID      1234567890
 #  - ENV STRAVA_CLIENT_SECRET  abc123
 #  - ENV STRAVA_WEBHOOK_SECRET xyz123
 #
-# OPTIONAL (--upload)
+# RECOMMENDED (for --upload)
 #  - ENV HOTPOT_UPLOAD_TOKEN   unset
