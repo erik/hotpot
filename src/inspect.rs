@@ -70,6 +70,29 @@ fn masked_coords<'a>(
     })
 }
 
+/// Validates a map click lookup and returns its center.
+pub fn click_center(
+    lng: f64,
+    lat: f64,
+    radius_meters: f64,
+    zoom: u8,
+) -> Result<WebMercator, &'static str> {
+    const MAX_ZOOM: u8 = 22;
+    const MAX_RADIUS_PX: f64 = 64.0;
+
+    if zoom > MAX_ZOOM {
+        return Err("zoom out of bounds");
+    }
+
+    let center = LngLat::new(lng, lat).xy().ok_or("lng/lat out of bounds")?;
+    let radius_px = radius_meters * center.meter_scale() * mercator_pixel_scale(zoom, 256);
+    if radius_meters <= 0.0 || !radius_meters.is_finite() || radius_px > MAX_RADIUS_PX {
+        return Err("radius out of bounds");
+    }
+
+    Ok(center)
+}
+
 pub fn activities_at(
     db: &Database,
     config: &Config,

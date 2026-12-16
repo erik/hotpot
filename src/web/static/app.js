@@ -218,7 +218,7 @@ const gradientsByName = Object.fromEntries(
 );
 
 const tileUrl = ({ state }) =>
-  `/tile/{z}/{x}/{y}${app.resolution}?${state.$queryString}`;
+  `${backend.tileUrl}/{z}/{x}/{y}${app.resolution}?${state.$queryString}`;
 const setTiles = (layer) => map.getSource(layer.id)?.setTiles([tileUrl(layer)]);
 
 let nextLayerId = 0;
@@ -262,7 +262,7 @@ function createLayer({ color, gradient, ...params }) {
       map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
     })
     .listen(["$queryString"], async ({ $queryString }) => {
-      const [ok, text] = await fetch(`/api/activity-count?${$queryString}`)
+      const [ok, text] = await backend.activityCount($queryString)
         .then(async (res) => [res.ok, await res.text()])
         .catch((err) => [false, err.toString()]);
 
@@ -738,6 +738,7 @@ function LayerTabs() {
       type: "button",
       class: "__share",
       title: "Share the selected layer",
+      hidden: !backend.tileUrl.startsWith("/"),
       popoverTargetElement: shareMenu,
     },
     unsafeHTML`<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10V1.5M5 4.5l3-3 3 3" /><path d="M5.5 7H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 15h8a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 12 7h-1.5" /></svg>`,
@@ -1003,6 +1004,7 @@ map.addControl(
 );
 
 UPLOADS_ENABLED && map.addControl(new UploadButton(), "top-right");
+window.addEventListener("hotpot:uploaded", () => app.layers.forEach(setTiles));
 
 const exportButton = RENDER_ENABLED
   ? new ExportButton(() => app.layers[0].state.$queryString)

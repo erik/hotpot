@@ -1,3 +1,20 @@
+const backend = {
+  tileUrl: "/tile",
+  activityCount: (queryString) => fetch(`/api/activity-count?${queryString}`),
+  inspect: (params, queryString, signal) =>
+    fetch(`/api/activities/inspect?${encodeQueryString(params)}&${queryString}`, {
+      signal,
+    }),
+  upload: (body, headers) => fetch("/upload", { method: "POST", body, headers }),
+  render: (params, queryString) => {
+    const url = `/render?${encodeQueryString(params)}&${queryString}`;
+    // Mobile browsers may block the popup since pointerup isn't always a user gesture
+    if (!window.open(url, "_blank")) {
+      window.location.assign(url);
+    }
+  },
+};
+
 // Tiny no-dependency reactive state/DOM mutation
 const livewire = (() => {
   let currentEffect = null;
@@ -216,6 +233,7 @@ function createUploadModal() {
 
     onComplete() {
       state.uploading = false;
+      window.dispatchEvent(new Event("hotpot:uploaded"));
     },
   });
 
@@ -341,12 +359,8 @@ class FileUploader {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      res = await fetch("/upload", {
-        method: "POST",
-        body: formData,
-        headers: {
-          Authorization: `Bearer ${this.token}`,
-        },
+      res = await backend.upload(formData, {
+        Authorization: `Bearer ${this.token}`,
       });
     } catch (err) {
       // NOTE: Can be triggered by backend returning an error before consuming
@@ -588,12 +602,7 @@ class ExportButton {
           ? [2000, Math.round(aspectRatio * 2000)]
           : [Math.round(2000 / aspectRatio), 2000];
 
-      const qs = encodeQueryString({ bounds: bbox, width, height });
-      const renderUrl = `/render?${qs}&${this.queryString()}`;
-      // Mobile browsers may block the popup since pointerup isn't always a user gesture
-      if (!window.open(renderUrl, "_blank")) {
-        window.location.assign(renderUrl);
-      }
+      backend.render({ bounds: bbox, width, height }, this.queryString());
     };
 
     const capture = { capture: true, signal };
@@ -720,7 +729,7 @@ class ActivityInspector {
     const canvasStyle = this.map.getCanvas().style;
     canvasStyle.cursor = "progress";
 
-    const qs = encodeQueryString({
+    const params = {
       lng: lngLat.lng,
       lat: lngLat.lat,
 
@@ -728,13 +737,14 @@ class ActivityInspector {
       // consistently
       radius: lngLat.distanceTo(this.map.unproject([point.x + 8, point.y])),
       zoom: Math.ceil(this.map.getZoom()),
-    });
+    };
 
     let data = EMPTY_COLLECTION;
     try {
-      const res = await fetch(
-        `/api/activities/inspect?${qs}&${layerQueryString}`,
-        { signal: request.signal },
+      const res = await backend.inspect(
+        params,
+        layerQueryString,
+        request.signal,
       );
 
       if (!res.ok) {

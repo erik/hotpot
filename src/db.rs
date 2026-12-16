@@ -4,6 +4,7 @@ use std::path::Path;
 use anyhow::Result;
 use geo::LineString;
 use geo_types::Coord;
+#[cfg(not(target_arch = "wasm32"))]
 use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::{ToSql, params};
 use serde::{Deserialize, Serialize};
@@ -62,9 +63,13 @@ const MIGRATIONS: [&str; 3] = [
 ];
 
 pub struct Database {
+    #[cfg(not(target_arch = "wasm32"))]
     pool: r2d2::Pool<SqliteConnectionManager>,
+    #[cfg(target_arch = "wasm32")]
+    conn: std::sync::Mutex<rusqlite::Connection>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Database {
     pub fn new(path: &Path) -> Result<Self> {
         let manager = SqliteConnectionManager::file(path).with_init(|conn| {
@@ -81,32 +86,58 @@ impl Database {
     }
 
     fn from_connection(manager: SqliteConnectionManager) -> Result<Self> {
-        // Recent(ish) sqlite features we rely on:
-        //   - JSON extraction with `->>` (3.38.0 released 2022)
-        //   - JSONB support (3.45.0 released 2024)
-        if rusqlite::version_number() < 3_045_000 {
-            anyhow::bail!(
-                "insufficient sqlite3 version {}, need >= 3.45.0",
-                rusqlite::version()
-            );
-        }
-
         let pool = r2d2::Pool::new(manager)?;
-        let mut conn = pool.get()?;
-
-        // We support concurrent writes during imports. Ensure DB is in WAL mode
-        // to avoid locking errors
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-
-        apply_schema(&mut conn)?;
-
-        // Load config to ensure defaults are saved
-        let config = Config::load_from(&mut conn)?;
-        config.save(&mut conn)?;
-
+        init(&mut *pool.get()?)?;
         Ok(Database { pool })
     }
 
+    pub fn connection(&self) -> Result<r2d2::PooledConnection<SqliteConnectionManager>> {
+        let conn = self.pool.get()?;
+        Ok(conn)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Database {
+    pub fn new(path: &Path) -> Result<Self> {
+        let mut conn = rusqlite::Connection::open(path)?;
+        conn.pragma_update(None, "synchronous", "OFF")?;
+        init(&mut conn)?;
+        Ok(Database {
+            conn: std::sync::Mutex::new(conn),
+        })
+    }
+
+    pub fn connection(&self) -> Result<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+        self.conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("db mutex poisoned"))
+    }
+}
+
+fn init(conn: &mut rusqlite::Connection) -> Result<()> {
+    // Recent(ish) sqlite features we rely on:
+    //   - JSON extraction with `->>` (3.38.0 released 2022)
+    //   - JSONB support (3.45.0 released 2024)
+    if rusqlite::version_number() < 3_045_000 {
+        anyhow::bail!(
+            "insufficient sqlite3 version {}, need >= 3.45.0",
+            rusqlite::version()
+        );
+    }
+
+    // We support concurrent writes during imports. Ensure DB is in WAL mode
+    // to avoid locking errors
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+
+    apply_schema(conn)?;
+
+    // Load config to ensure defaults are saved
+    let config = Config::load_from(conn)?;
+    config.save(conn)
+}
+
+impl Database {
     /// Open an existing database, fail if it doesn't exist
     pub fn open(path: &Path) -> Result<Self> {
         if !path.exists() {
@@ -132,11 +163,6 @@ impl Database {
     pub fn save_config(&self, config: &Config) -> Result<()> {
         let mut conn = self.connection()?;
         config.save(&mut conn)
-    }
-
-    pub fn connection(&self) -> Result<r2d2::PooledConnection<SqliteConnectionManager>> {
-        let conn = self.pool.get()?;
-        Ok(conn)
     }
 }
 

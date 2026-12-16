@@ -1,7 +1,6 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Cursor;
 use std::net::SocketAddr;
-use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,8 +17,7 @@ use axum_extra::TypedHeader;
 use axum_extra::headers::Authorization;
 use axum_extra::headers::authorization::Bearer;
 use rust_embed::Embed;
-use serde::{Deserialize, Deserializer};
-use time::Date;
+use serde::Deserialize;
 use tokio::runtime::Runtime;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::{DefaultOnFailure, TraceLayer};
@@ -28,11 +26,10 @@ use tracing::Level;
 use crate::db::{ActivityFilter, Config as DbConfig, Database};
 use crate::external::garmin::{GarminAuth, GarminClient};
 use crate::external::intervals_icu::{IntervalsIcuAuth, IntervalsIcuClient};
-use crate::filter::PropertyFilter;
-use crate::raster::LinearGradient;
+use crate::params::{FilterParams, StyleParams, TileYParam};
 use crate::strava;
 use crate::strava::StravaAuth;
-use crate::tile::{LngLat, Tile, WebMercatorViewport, mercator_pixel_scale};
+use crate::tile::Tile;
 use crate::{activity, inspect, raster};
 
 #[derive(Clone)]
@@ -207,19 +204,7 @@ async fn index(State(AppState { config, db, .. }): State<AppState>) -> impl Into
             "{}".to_string()
         });
 
-    let gradient_presets = serde_json::to_string(
-        &raster::PRESETS
-            .iter()
-            .map(|p| {
-                serde_json::json!({
-                    "name": p.name,
-                    "theme": p.theme,
-                    "stops": p.stops_string(),
-                })
-            })
-            .collect::<Vec<_>>(),
-    )
-    .expect("serializable");
+    let gradient_presets = raster::presets_json();
 
     // Dynamically inject config
     let html = html.replace(
@@ -262,44 +247,6 @@ async fn static_file(uri: Uri) -> impl IntoResponse {
     }
 }
 
-/// Shared filter params
-#[derive(Debug, Deserialize)]
-struct FilterParams {
-    #[serde(default, with = "crate::date::parse")]
-    before: Option<Date>,
-    #[serde(default, with = "crate::date::parse")]
-    after: Option<Date>,
-    #[serde(default)]
-    filter: Option<PropertyFilter>,
-}
-
-impl From<FilterParams> for ActivityFilter {
-    fn from(params: FilterParams) -> Self {
-        ActivityFilter::new(params.before, params.after, params.filter)
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct StyleParams {
-    #[serde(default)]
-    color: Option<String>,
-    #[serde(default)]
-    gradient: Option<LinearGradient>,
-}
-
-impl StyleParams {
-    fn gradient(&self) -> Result<&LinearGradient, &'static str> {
-        match (&self.gradient, self.color.as_deref()) {
-            (Some(gradient), None) => Ok(gradient),
-            (Some(_), Some(_)) => Err("cannot specify both gradient and color"),
-            (None, None) => Ok(&raster::ORANGE.gradient),
-            (None, Some(name)) => raster::preset(name)
-                .map(|p| &p.gradient)
-                .ok_or("invalid color name"),
-        }
-    }
-}
-
 #[derive(Debug, Deserialize)]
 struct RenderViewQueryParams {
     bounds: String,
@@ -313,37 +260,6 @@ struct InspectQueryParams {
     lat: f64,
     radius: f64,
     zoom: u8,
-}
-
-/// Handle the `y` part of an `/z/x/y` or `/z/x/y@2x` URL
-struct TileYParam {
-    y: u32,
-    tile_size: u32,
-}
-
-impl<'de> Deserialize<'de> for TileYParam {
-    fn deserialize<D>(deserializer: D) -> Result<TileYParam, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let param = String::deserialize(deserializer)?;
-        let (y_str, size) = param.split_once('@').unwrap_or((&param, "1x"));
-
-        let y = u32::from_str(y_str).map_err(serde::de::Error::custom)?;
-        let tile_size = match size {
-            "small" => 256,
-            "1x" => 512,
-            "2x" => 1024,
-            _ => {
-                return Err(serde::de::Error::custom(format!(
-                    "invalid tile size: {}",
-                    size
-                )));
-            }
-        };
-
-        Ok(TileYParam { tile_size, y })
-    }
 }
 
 async fn get_activity_count(
@@ -363,25 +279,10 @@ async fn get_activities_inspect(
     Query(params): Query<InspectQueryParams>,
     Query(filter): Query<FilterParams>,
 ) -> impl IntoResponse {
-    const MAX_ZOOM: u8 = 22;
-    const MAX_RADIUS_PX: f64 = 64.0;
-
-    if !params.lng.is_finite() || !params.lat.is_finite() {
-        return (StatusCode::BAD_REQUEST, "lng/lat out of bounds").into_response();
-    }
-
-    if params.zoom > MAX_ZOOM {
-        return (StatusCode::BAD_REQUEST, "zoom out of bounds").into_response();
-    }
-
-    let Some(center) = LngLat::new(params.lng, params.lat).xy() else {
-        return (StatusCode::BAD_REQUEST, "lng/lat out of bounds").into_response();
+    let center = match inspect::click_center(params.lng, params.lat, params.radius, params.zoom) {
+        Ok(center) => center,
+        Err(msg) => return (StatusCode::BAD_REQUEST, msg).into_response(),
     };
-
-    let radius_px = params.radius * center.meter_scale() * mercator_pixel_scale(params.zoom, 256);
-    if params.radius <= 0.0 || !params.radius.is_finite() || radius_px > MAX_RADIUS_PX {
-        return (StatusCode::BAD_REQUEST, "radius out of bounds").into_response();
-    }
 
     match inspect::activities_at(
         &db,
@@ -413,24 +314,10 @@ async fn render_viewport(
     Query(style): Query<StyleParams>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let viewport = match WebMercatorViewport::from_str(&params.bounds) {
+    let viewport = match raster::export_viewport(&params.bounds, params.width, params.height) {
         Ok(viewport) => viewport,
-        Err(err) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                format!("invalid viewport given: {:?}", err),
-            )
-                .into_response();
-        }
+        Err(err) => return (StatusCode::BAD_REQUEST, err.to_string()).into_response(),
     };
-
-    if params.height == 0 || params.height > 3000 || params.width == 0 || params.width > 3000 {
-        return (
-            StatusCode::BAD_REQUEST,
-            "width/height must be in bounds [1, 3000]",
-        )
-            .into_response();
-    }
 
     let filter = ActivityFilter::from(filter);
 

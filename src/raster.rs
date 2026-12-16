@@ -156,6 +156,14 @@ pub static PRESETS: [&GradientPreset; 10] = [
     &ORANGE, &PINKISH, &BLUE_RED, &RED, &GLACIER, &EMBER, &INK, &BERRY, &RUST, &GRAPHITE,
 ];
 
+pub fn presets_json() -> String {
+    let presets: Vec<_> = PRESETS
+        .iter()
+        .map(|p| serde_json::json!({ "name": p.name, "theme": p.theme, "stops": p.stops_string() }))
+        .collect();
+    serde_json::to_string(&presets).expect("serializable")
+}
+
 pub fn preset(name: &str) -> Option<&'static GradientPreset> {
     PRESETS.iter().copied().find(|p| p.name == name)
 }
@@ -435,6 +443,16 @@ impl<'de> Deserialize<'de> for LinearGradient {
 }
 
 /// Render an arbitrary viewport composed of many subtiles.
+/// Validates an image export request and returns its viewport.
+pub fn export_viewport(bounds: &str, width: u32, height: u32) -> Result<WebMercatorViewport> {
+    if !(1..=3000).contains(&width) || !(1..=3000).contains(&height) {
+        return Err(anyhow!("width/height must be in bounds [1, 3000]"));
+    }
+    bounds
+        .parse()
+        .map_err(|err| anyhow!("invalid viewport given: {err:?}"))
+}
+
 pub fn render_view(
     viewport: WebMercatorViewport,
     gradient: &LinearGradient,
