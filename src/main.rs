@@ -5,9 +5,11 @@ use std::io::{BufWriter, Write};
 use std::ops::RangeBounds;
 use std::path::PathBuf;
 use std::str::FromStr;
+use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use clap::{Args, Parser, Subcommand};
+use indicatif::{ProgressBar, ProgressStyle};
 use time::Date;
 
 use hotpot::activity::PropertySource;
@@ -454,7 +456,16 @@ fn command_import_activities(global: GlobalOpts, args: ImportCmdArgs) -> Result<
         .canonicalize()
         .map_err(|err| anyhow!("{:?} {}", path, err))?;
 
-    activity::import_path(&path, &db, &config, &prop_source)
+    let bar = if global.verbose {
+        ProgressBar::hidden()
+    } else {
+        ProgressBar::no_length().with_style(ProgressStyle::with_template(
+            "{spinner} importing activities [{wide_bar}] {pos}/{len} ({per_sec:0}, ETA: {eta})",
+        )?)
+    };
+    bar.enable_steady_tick(Duration::from_millis(100));
+
+    activity::import_path(&path, &db, &config, &prop_source, &bar)
 }
 
 fn command_render_tile(global: GlobalOpts, args: TileCmdArgs) -> Result<()> {

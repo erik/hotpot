@@ -13,7 +13,8 @@ use fitparser::profile::MesgNum;
 use flate2::read::GzDecoder;
 use geo::{Distance, Euclidean, MapCoords, Simplify};
 use geo_types::{LineString, MultiLineString, Point};
-use rayon::iter::{ParallelBridge, ParallelIterator};
+use indicatif::{ParallelProgressIterator, ProgressBar};
+use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use rusqlite::params;
 use time::{OffsetDateTime, UtcOffset};
 use walkdir::WalkDir;
@@ -731,21 +732,32 @@ pub fn import_path(
     db: &Database,
     config: &Config,
     prop_source: &PropertySource,
+    bar: &ProgressBar,
 ) -> Result<()> {
     let mut conn = db.connection()?;
 
     // Skip any files that are already in the database.
     let known_files = known_files(&conn)?;
 
-    tracing::info!(
-        path = ?path,
-        count_known_files = known_files.len(),
-        "starting activity import"
-    );
-
     let imported = AtomicU32::new(0);
     let skipped = AtomicU32::new(0);
     let failed = AtomicU32::new(0);
+
+    let files: Vec<_> = WalkDir::new(path)
+        .into_iter()
+        .filter_map(|entry| {
+            let entry = entry.ok().take_if(|e| e.file_type().is_file())?;
+            let path = entry.into_path();
+            let file_key = prop_source.file_key(&path)?;
+            if known_files.contains(&file_key) {
+                tracing::debug!(?path, "skipping, already imported");
+                skipped.fetch_add(1, Ordering::Relaxed);
+                return None;
+            }
+            Some((path, file_key))
+        })
+        .collect();
+    bar.set_length(files.len() as u64);
 
     let (tx, rx) = mpsc::sync_channel::<(String, RawActivity)>(64);
 
@@ -762,30 +774,13 @@ pub fn import_path(
             Ok(())
         });
 
-        let read_result = WalkDir::new(path)
-            .into_iter()
-            .par_bridge()
-            .filter_map(|dir| {
-                let dir = dir.ok()?;
-                if !dir.file_type().is_file() {
-                    return None;
-                }
-
-                let path = dir.path();
-
-                let file_key = prop_source.file_key(path)?;
-                if !known_files.contains(&file_key) {
-                    Some((path.to_owned(), file_key))
-                } else {
-                    tracing::debug!(?path, "skipping, already imported");
-                    skipped.fetch_add(1, Ordering::Relaxed);
-                    None
-                }
-            })
+        let read_result = files
+            .into_par_iter()
+            .progress_with(bar.clone())
             .filter_map(|(path, file_key)| {
                 let activity = read_file(&path)
                     .inspect_err(|err| {
-                        tracing::error!(?path, ?err, "failed to read activity");
+                        bar.suspend(|| tracing::error!(?path, ?err, "failed to read activity"));
                         failed.fetch_add(1, Ordering::Relaxed);
                     })
                     .inspect(|activity| {
@@ -815,12 +810,14 @@ pub fn import_path(
     // Update table statistics post-import
     conn.execute_batch("ANALYZE;")?;
 
+    bar.finish_and_clear();
     tracing::info!(
         ?imported,
         ?skipped,
         ?failed,
-        "finished import from {:?}",
-        path
+        ?path,
+        elapsed = ?bar.elapsed(),
+        "finished"
     );
 
     Ok(())
