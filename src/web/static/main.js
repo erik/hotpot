@@ -153,6 +153,46 @@ function encodeQueryString(obj) {
     .join("&");
 }
 
+async function readDirectory(dir) {
+  const reader = dir.createReader();
+  const entries = [];
+  // readEntries yields results in batches until an empty one
+  while (true) {
+    const batch = await new Promise((resolve) =>
+      reader.readEntries(
+        (b) => resolve(b),
+        () => resolve([]),
+      ),
+    );
+    if (!batch.length) return entries;
+    entries.push(...batch);
+  }
+}
+
+// Unreadable entries are skipped rather than failing the whole drop.
+async function droppedFiles(items, uploader) {
+  let queue = [...items]
+    .map((i) => i.webkitGetAsEntry()) // cross-browser despite the name
+    .filter((it) => !!it);
+
+  while (queue.length > 0) {
+    const entry = queue.pop();
+    if (entry.isDirectory) {
+      queue = queue.concat(await readDirectory(entry));
+    } else if (/\.(gpx|fit|tcx)(\.gz)?$/i.test(entry.name)) {
+      await new Promise((resolve) =>
+        entry.file(
+          (f) => {
+            uploader.enqueue(f);
+            resolve();
+          },
+          () => resolve(),
+        ),
+      );
+    }
+  }
+}
+
 function createUploadModal() {
   const { div, form, input, label, p, code } = livewire.html;
 
@@ -192,7 +232,7 @@ function createUploadModal() {
     state.highlight = dragDepth > 0;
 
     if (ev.type === "drop") {
-      uploader.enqueueAll(ev.dataTransfer.files);
+      droppedFiles(ev.dataTransfer.items, uploader);
     }
   };
 
