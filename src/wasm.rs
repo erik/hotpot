@@ -1,11 +1,12 @@
 use std::path::Path;
+use std::sync::Mutex;
 
 use serde::Deserialize;
 use sqlite_wasm_rs::WasmOsCallback;
 use sqlite_wasm_vfs::sahpool::{OpfsSAHPoolCfgBuilder, install};
 use wasm_bindgen::prelude::*;
 
-use crate::db::{Config, Database};
+use crate::db::{self, Config, Database};
 use crate::params::{FilterParams, StyleParams, TileYParam};
 use crate::raster;
 use crate::tile::Tile;
@@ -22,7 +23,7 @@ fn parse<T: for<'de> Deserialize<'de>>(query: &str) -> Result<T, JsError> {
 
 #[wasm_bindgen]
 pub struct Hotpot {
-    db: Database,
+    db: Mutex<rusqlite::Connection>,
     config: Config,
 }
 
@@ -32,7 +33,7 @@ impl Hotpot {
         install::<WasmOsCallback>(&OpfsSAHPoolCfgBuilder::new().build(), true)
             .await
             .map_err(js)?;
-        let db = Database::new(Path::new(&path)).map_err(js)?;
+        let db = db::connect(Path::new(&path)).map_err(js)?;
         let config = db.load_config().map_err(js)?;
         Ok(Hotpot { db, config })
     }

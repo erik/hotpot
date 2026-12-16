@@ -18,6 +18,7 @@ use hotpot::db::{ActivityFilter, Database};
 use hotpot::external::garmin::{GarminAuth, GarminClient};
 use hotpot::external::intervals_icu::{IntervalsIcuAuth, IntervalsIcuClient};
 use hotpot::filter::PropertyFilter;
+use hotpot::pool::Pool;
 use hotpot::raster::{LinearGradient, PINKISH};
 use hotpot::tile::WebMercatorViewport;
 use hotpot::tile::{LngLat, Tile};
@@ -329,22 +330,22 @@ struct Opts {
 }
 
 impl GlobalOpts {
-    fn database_ro(&self) -> anyhow::Result<Database> {
+    fn database_ro(&self) -> anyhow::Result<Pool> {
         if self.in_memory {
             Err(anyhow!(
                 "in-memory database is not supported for read-only operations"
             ))
         } else {
-            Database::open(&self.db_path)
+            Pool::open(&self.db_path)
         }
     }
 
-    fn database(&self) -> anyhow::Result<Database> {
+    fn database(&self) -> anyhow::Result<Pool> {
         if self.in_memory {
             tracing::warn!("using empty in-memory DB, data will not be persisted");
-            Database::memory()
+            Pool::memory()
         } else {
-            Database::new(&self.db_path)
+            Pool::new(&self.db_path)
         }
     }
 }

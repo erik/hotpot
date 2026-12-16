@@ -6,6 +6,8 @@ pub mod external;
 pub mod filter;
 pub mod inspect;
 pub mod params;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod pool;
 pub mod raster;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod strava;

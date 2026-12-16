@@ -203,7 +203,7 @@ impl IntervalsIcuClient {
     /// Poll intervals.icu and ingest any new activities. Returns the number added.
     pub async fn fetch(
         &self,
-        db: &Database,
+        db: &impl Database,
         db_config: &db::Config,
         lookback_days: u32,
     ) -> Result<usize> {
@@ -257,7 +257,7 @@ fn filter_new_activities(refs: Vec<ActivityRef>, known: &HashSet<String>) -> Vec
 }
 
 async fn ingest_activity(
-    db: &Database,
+    db: &impl Database,
     db_config: &db::Config,
     client: &IntervalsIcuClient,
     activity_id: &str,

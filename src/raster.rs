@@ -459,7 +459,7 @@ pub fn render_view(
     out_width: u32,
     out_height: u32,
     filter: &ActivityFilter,
-    db: &Database,
+    db: &impl Database,
     config: &Config,
 ) -> Result<Vec<u8>> {
     let tile_size = config.tile_extent;
@@ -540,7 +540,7 @@ fn rasterize_tiles(
     tiles: &TileBounds,
     tile_size: u32,
     filter: &ActivityFilter,
-    db: &Database,
+    db: &impl Database,
     config: &Config,
 ) -> Result<Vec<(Tile, TileRaster)>> {
     let tiles: Vec<_> = (tiles.ymin..=tiles.ymax)
@@ -598,7 +598,7 @@ pub fn rasterize_tile(
     tile: Tile,
     width: u32,
     filter: &ActivityFilter,
-    db: &Database,
+    db: &impl Database,
     config: &Config,
 ) -> Result<Option<TileRaster>> {
     let masks = &config.activity_mask;
@@ -669,7 +669,10 @@ fn prepare_activities_query<'a>(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
+    use crate::db;
 
     fn palette_color(gradient: &LinearGradient, idx: u8) -> [u8; 4] {
         let (palette, trns) = gradient.as_png_palette();
@@ -797,7 +800,7 @@ mod tests {
 
     #[test]
     fn test_unfiltered_query_matches_filtered_query_raster() {
-        let db = Database::memory().unwrap();
+        let db = db::connect(Path::new(":memory:")).unwrap();
         let config = db.load_config().unwrap();
 
         let tile = Tile::new(511, 340, 10);

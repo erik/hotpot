@@ -27,6 +27,7 @@ use crate::db::{ActivityFilter, Config as DbConfig, Database};
 use crate::external::garmin::{GarminAuth, GarminClient};
 use crate::external::intervals_icu::{IntervalsIcuAuth, IntervalsIcuClient};
 use crate::params::{FilterParams, StyleParams, TileYParam};
+use crate::pool::Pool;
 use crate::strava;
 use crate::strava::StravaAuth;
 use crate::tile::Tile;
@@ -56,7 +57,7 @@ struct StaticAsset;
 
 #[derive(Clone)]
 pub struct AppState {
-    pub db: Arc<Database>,
+    pub db: Pool,
     pub db_config: Arc<DbConfig>,
     pub strava: Option<StravaAuth>,
     pub intervals_icu: Option<IntervalsIcuAuth>,
@@ -65,7 +66,7 @@ pub struct AppState {
 }
 
 impl Config {
-    fn build_router<S>(&self, db: Database) -> Result<Router<S>> {
+    fn build_router<S>(&self, db: Pool) -> Result<Router<S>> {
         let span = tracing::span!(Level::INFO, "build_router");
         let _guard = span.enter();
 
@@ -169,7 +170,7 @@ impl Config {
                 strava,
                 intervals_icu: IntervalsIcuAuth::from_env(),
                 garmin: GarminAuth::from_env(),
-                db: Arc::new(db),
+                db,
                 db_config: Arc::new(db_config),
             });
 
@@ -177,7 +178,7 @@ impl Config {
     }
 }
 
-async fn run_async(addr: SocketAddr, db: Database, config: Config) -> Result<()> {
+async fn run_async(addr: SocketAddr, db: Pool, config: Config) -> Result<()> {
     tracing::info!("starting server on http://{}", addr);
     let router = config.build_router(db)?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -186,7 +187,7 @@ async fn run_async(addr: SocketAddr, db: Database, config: Config) -> Result<()>
     Ok(())
 }
 
-pub fn run_blocking(addr: SocketAddr, db: Database, config: Config) -> Result<()> {
+pub fn run_blocking(addr: SocketAddr, db: Pool, config: Config) -> Result<()> {
     let rt = Runtime::new()?;
     let fut = run_async(addr, db, config);
     rt.block_on(fut)?;
@@ -419,7 +420,7 @@ fn cached_response(status: StatusCode, etag: &str) -> axum::http::response::Buil
 // Right now we assume that if the activity count changes then new data was
 // added. You could trivially come up with a counter-example for this, but why
 // would you want to?
-fn generate_etag(db: &Database) -> Result<String, StatusCode> {
+fn generate_etag(db: &impl Database) -> Result<String, StatusCode> {
     let activity_count = db
         .activity_count(&ActivityFilter::default())
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -431,7 +432,7 @@ fn generate_etag(db: &Database) -> Result<String, StatusCode> {
 }
 
 // Check if the request's ETag matches the current content
-fn check_etag(db: &Database, headers: &HeaderMap) -> Result<String, StatusCode> {
+fn check_etag(db: &impl Database, headers: &HeaderMap) -> Result<String, StatusCode> {
     let client_etag = headers
         .get(header::IF_NONE_MATCH)
         .and_then(|s| s.to_str().ok())
@@ -626,7 +627,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_tile_caching() {
-        let db = Database::memory().expect("db create");
+        let db = Pool::memory().expect("db create");
         let conn = db.connection().expect("db connection");
         let router = Config {
             cors: false,
@@ -641,7 +642,7 @@ mod tests {
                 inspect: false,
             },
         }
-        .build_router(db)
+        .build_router(db.clone())
         .unwrap();
 
         let request = axum::http::Request::builder()
@@ -695,7 +696,7 @@ mod tests {
                 inspect: false,
             },
         }
-        .build_router(Database::memory().expect("db create"))
+        .build_router(Pool::memory().expect("db create"))
         .unwrap();
 
         let oversized_file = format!(

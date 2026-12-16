@@ -17,6 +17,7 @@ use crate::activity;
 use crate::activity::RawActivity;
 use crate::db::Database;
 use crate::external::unwrap_response;
+use crate::pool::Pool;
 use crate::track_stats::METERS_PER_SEC_TO_KMH;
 use crate::web::AppState;
 
@@ -190,7 +191,7 @@ impl StravaAuth {
 
 struct StravaClient<'a> {
     auth: &'a StravaAuth,
-    db: &'a Database,
+    db: &'a Pool,
 }
 
 impl<'a> StravaClient<'a> {

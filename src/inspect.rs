@@ -94,7 +94,7 @@ pub fn click_center(
 }
 
 pub fn activities_at(
-    db: &Database,
+    db: &impl Database,
     config: &Config,
     filter: &ActivityFilter,
     center: WebMercator,
@@ -307,16 +307,18 @@ fn round_6dp(v: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use time::{Date, Month};
 
     use super::*;
     use crate::activity::{self, RawActivity};
-    use crate::db::ActivityMask;
+    use crate::db::{self, ActivityMask};
 
     const CENTER_POINT: (f64, f64) = (13.41, 52.53);
 
     fn insert_test_activity(
-        db: &Database,
+        db: &impl Database,
         config: &Config,
         name: &str,
         start_ts: i64,
@@ -342,7 +344,7 @@ mod tests {
     }
 
     fn inspect(
-        db: &Database,
+        db: &impl Database,
         config: &Config,
         filter: &ActivityFilter,
         (lng, lat): (f64, f64),
@@ -364,8 +366,8 @@ mod tests {
             .map(|&[lng, lat]| (lng, lat))
     }
 
-    fn setup() -> (Database, Config) {
-        let db = Database::memory().unwrap();
+    fn setup() -> (impl Database, Config) {
+        let db = db::connect(Path::new(":memory:")).unwrap();
         let config = db.load_config().unwrap();
         (db, config)
     }

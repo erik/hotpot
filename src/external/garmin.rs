@@ -148,7 +148,7 @@ impl GarminClient {
     /// Exchange the API key for a token, then fetch. Returns the number added.
     pub async fn fetch_with(
         auth: &GarminAuth,
-        db: &Database,
+        db: &impl Database,
         db_config: &db::Config,
         lookback_days: u32,
     ) -> Result<usize> {
@@ -203,7 +203,7 @@ impl GarminClient {
     /// Poll Garmin and ingest any new activities. Returns the number added.
     pub async fn fetch(
         &self,
-        db: &Database,
+        db: &impl Database,
         db_config: &db::Config,
         lookback_days: u32,
     ) -> Result<usize> {
@@ -234,7 +234,7 @@ impl GarminClient {
 
     async fn ingest(
         &self,
-        db: &Database,
+        db: &impl Database,
         db_config: &db::Config,
         meta: GarminActivity,
     ) -> Result<()> {

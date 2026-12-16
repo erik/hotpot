@@ -1,11 +1,11 @@
 use std::collections::HashMap;
+use std::ops::DerefMut;
 use std::path::Path;
+use std::sync::Mutex;
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use geo::LineString;
 use geo_types::Coord;
-#[cfg(not(target_arch = "wasm32"))]
-use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::{ToSql, params};
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration, OffsetDateTime};
@@ -62,60 +62,14 @@ const MIGRATIONS: [&str; 3] = [
     "DROP INDEX IF EXISTS activity_tiles_zxy;",
 ];
 
-pub struct Database {
-    #[cfg(not(target_arch = "wasm32"))]
-    pool: r2d2::Pool<SqliteConnectionManager>,
-    #[cfg(target_arch = "wasm32")]
-    conn: std::sync::Mutex<rusqlite::Connection>,
+pub fn connect(path: &Path) -> Result<Mutex<rusqlite::Connection>> {
+    let mut conn = rusqlite::Connection::open(path)?;
+    conn.pragma_update(None, "synchronous", "OFF")?;
+    init(&mut conn)?;
+    Ok(Mutex::new(conn))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-impl Database {
-    pub fn new(path: &Path) -> Result<Self> {
-        let manager = SqliteConnectionManager::file(path).with_init(|conn| {
-            conn.pragma_update(None, "synchronous", "OFF")?;
-            Ok(())
-        });
-
-        Self::from_connection(manager)
-    }
-
-    pub fn memory() -> Result<Self> {
-        let manager = SqliteConnectionManager::memory();
-        Self::from_connection(manager)
-    }
-
-    fn from_connection(manager: SqliteConnectionManager) -> Result<Self> {
-        let pool = r2d2::Pool::new(manager)?;
-        init(&mut *pool.get()?)?;
-        Ok(Database { pool })
-    }
-
-    pub fn connection(&self) -> Result<r2d2::PooledConnection<SqliteConnectionManager>> {
-        let conn = self.pool.get()?;
-        Ok(conn)
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-impl Database {
-    pub fn new(path: &Path) -> Result<Self> {
-        let mut conn = rusqlite::Connection::open(path)?;
-        conn.pragma_update(None, "synchronous", "OFF")?;
-        init(&mut conn)?;
-        Ok(Database {
-            conn: std::sync::Mutex::new(conn),
-        })
-    }
-
-    pub fn connection(&self) -> Result<std::sync::MutexGuard<'_, rusqlite::Connection>> {
-        self.conn
-            .lock()
-            .map_err(|_| anyhow::anyhow!("db mutex poisoned"))
-    }
-}
-
-fn init(conn: &mut rusqlite::Connection) -> Result<()> {
+pub fn init(conn: &mut rusqlite::Connection) -> Result<()> {
     // Recent(ish) sqlite features we rely on:
     //   - JSON extraction with `->>` (3.38.0 released 2022)
     //   - JSONB support (3.45.0 released 2024)
@@ -135,35 +89,6 @@ fn init(conn: &mut rusqlite::Connection) -> Result<()> {
     // Load config to ensure defaults are saved
     let config = Config::load_from(conn)?;
     config.save(conn)
-}
-
-impl Database {
-    /// Open an existing database, fail if it doesn't exist
-    pub fn open(path: &Path) -> Result<Self> {
-        if !path.exists() {
-            anyhow::bail!("database does not exist: {}", path.display());
-        }
-
-        Self::new(path)
-    }
-
-    pub fn reset_activities(&self) -> Result<()> {
-        let conn = self.connection()?;
-        conn.execute_batch("DELETE FROM activities; DELETE FROM activity_tiles; VACUUM;")?;
-        tracing::info!("database reset");
-
-        Ok(())
-    }
-
-    pub fn load_config(&self) -> Result<Config> {
-        let mut conn = self.connection()?;
-        Config::load_from(&mut conn)
-    }
-
-    pub fn save_config(&self, config: &Config) -> Result<()> {
-        let mut conn = self.connection()?;
-        config.save(&mut conn)
-    }
 }
 
 fn apply_schema(conn: &mut rusqlite::Connection) -> Result<()> {
@@ -385,8 +310,28 @@ pub struct ActivityInfo {
     tile_count: usize,
 }
 
-impl Database {
-    pub fn activity_count(&self, filter: &ActivityFilter) -> Result<usize, anyhow::Error> {
+pub trait Database: Sync {
+    fn connection(&self) -> Result<impl DerefMut<Target = rusqlite::Connection> + '_>;
+
+    fn reset_activities(&self) -> Result<()> {
+        let conn = self.connection()?;
+        conn.execute_batch("DELETE FROM activities; DELETE FROM activity_tiles; VACUUM;")?;
+        tracing::info!("database reset");
+
+        Ok(())
+    }
+
+    fn load_config(&self) -> Result<Config> {
+        let mut conn = self.connection()?;
+        Config::load_from(&mut conn)
+    }
+
+    fn save_config(&self, config: &Config) -> Result<()> {
+        let mut conn = self.connection()?;
+        config.save(&mut conn)
+    }
+
+    fn activity_count(&self, filter: &ActivityFilter) -> Result<usize, anyhow::Error> {
         let mut params = vec![];
 
         let count = self.connection()?.query_row(
@@ -400,10 +345,7 @@ impl Database {
         Ok(count)
     }
 
-    pub fn activity_info(
-        &self,
-        filter: &ActivityFilter,
-    ) -> Result<Vec<ActivityInfo>, anyhow::Error> {
+    fn activity_info(&self, filter: &ActivityFilter) -> Result<Vec<ActivityInfo>, anyhow::Error> {
         let mut params = vec![];
         let conn = self.connection()?;
         let mut stmt = conn.prepare(&format!(
@@ -444,7 +386,7 @@ impl Database {
         Ok(info)
     }
 
-    pub fn count_properties(&self) -> Result<HashMap<String, PropertyStats>> {
+    fn count_properties(&self) -> Result<HashMap<String, PropertyStats>> {
         let conn = self.connection()?;
         let mut stmt = conn.prepare(
             "SELECT
@@ -477,5 +419,11 @@ impl Database {
         }
 
         Ok(properties)
+    }
+}
+
+impl Database for Mutex<rusqlite::Connection> {
+    fn connection(&self) -> Result<impl DerefMut<Target = rusqlite::Connection> + '_> {
+        self.lock().map_err(|_| anyhow!("db mutex poisoned"))
     }
 }

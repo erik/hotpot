@@ -775,7 +775,7 @@ pub fn known_files(conn: &rusqlite::Connection) -> Result<HashSet<String>> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn import_path(
     path: &Path,
-    db: &Database,
+    db: &crate::pool::Pool,
     config: &Config,
     prop_source: &PropertySource,
     bar: &ProgressBar,
@@ -1009,7 +1009,7 @@ mod tests {
 
     #[test]
     fn test_upsert_stores_no_empty_lines() {
-        let db = Database::memory().unwrap();
+        let db = db::connect(Path::new(":memory:")).unwrap();
         let mut conn = db.connection().unwrap();
         let track = vec![(13.40, 52.52), (13.41, 52.53), (13.42, 52.54)];
         upsert(
@@ -1034,7 +1034,7 @@ mod tests {
 
     #[test]
     fn test_reupsert_replaces_tiles_in_place() {
-        let db = Database::memory().unwrap();
+        let db = db::connect(Path::new(":memory:")).unwrap();
         let mut conn = db.connection().unwrap();
         let config = db::Config::default();
 

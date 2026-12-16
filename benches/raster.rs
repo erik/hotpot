@@ -5,6 +5,7 @@ use std::str::FromStr;
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use hotpot::db::{ActivityFilter, Config, Database};
 use hotpot::filter::PropertyFilter;
+use hotpot::pool::Pool;
 use hotpot::raster::{PINKISH, rasterize_tile, render_view};
 use hotpot::tile::{BBox, Tile, WebMercator, WebMercatorViewport};
 use rusqlite::Row;
@@ -18,12 +19,12 @@ struct TileSamples {
     sparse: Tile,
 }
 
-fn bench_db() -> (Database, Config, TileSamples) {
+fn bench_db() -> (Pool, Config, TileSamples) {
     let path = PathBuf::from(
         std::env::var("HOTPOT_BENCH_DB").unwrap_or_else(|_| "hotpot.sqlite3".to_string()),
     );
 
-    let db = Database::open(&path).expect("open benchmark database");
+    let db = Pool::open(&path).expect("open benchmark database");
     let config = db.load_config().expect("load database config");
 
     let conn = db.connection().expect("db");
@@ -75,6 +76,7 @@ fn bench_db() -> (Database, Config, TileSamples) {
 
     eprintln!("chose sample tiles: {:?}", samples);
 
+    drop(conn);
     (db, config, samples)
 }
 
