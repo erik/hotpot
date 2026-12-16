@@ -510,6 +510,7 @@ fn parse_tcx<R: Read>(reader: &mut BufReader<R>) -> Result<Option<RawActivity>> 
 
 /// Allows us to treat `bar.gpx.gz` the same as `bar.gpx`.
 pub fn get_file_type(file_name: &str) -> Option<(MediaType, Compression)> {
+    let file_name = file_name.to_ascii_lowercase();
     let mut exts = file_name.rsplit('.');
 
     let (comp, ext) = match exts.next()? {
@@ -828,6 +829,23 @@ pub fn import_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_get_file_type_ignores_case() {
+        assert!(matches!(
+            get_file_type("ride.GPX"),
+            Some((MediaType::Gpx, Compression::None))
+        ));
+        assert!(matches!(
+            get_file_type("ride.Fit"),
+            Some((MediaType::Fit, Compression::None))
+        ));
+        assert!(matches!(
+            get_file_type("ride.TCX.GZ"),
+            Some((MediaType::Tcx, Compression::Gzip))
+        ));
+        assert!(get_file_type("ride.GPX.ZIP").is_none());
+    }
 
     #[test]
     fn test_gpx_without_metadata_time_uses_first_track_point_time() {
