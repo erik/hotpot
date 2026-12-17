@@ -309,17 +309,17 @@ class FileUploader {
   }
 
   async _consumeQueue() {
-    const numFiles = this.queue.length;
     let numProcessed = 0;
 
     while (this.queue.length !== 0) {
       const file = this.queue.pop();
       const { success, message } = await this._uploadFile(file);
+      numProcessed++;
 
       this.onProgress({
         success,
         message,
-        progress: (++numProcessed / numFiles) * 100,
+        progress: (numProcessed / (numProcessed + this.queue.length)) * 100,
         fileName: file.name,
       });
     }
