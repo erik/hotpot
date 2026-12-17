@@ -254,6 +254,7 @@ function createLayer({ color, gradient, ...params }) {
         .then(async (res) => [res.ok, await res.text()])
         .catch((err) => [false, err.toString()]);
 
+      if ($queryString !== state.$queryString) return;
       if (ok) state.activityCount = text;
       state.warnings = ok ? null : text;
     })
