@@ -433,6 +433,37 @@ body {
         }
     }
 
+    .filter-fields {
+        display: grid;
+        grid-template-rows: 0fr;
+        margin-top: -0.75rem;
+        opacity: 0;
+        transition:
+            grid-template-rows var(--transition-fast) ease-out,
+            opacity var(--transition-fast) ease-out;
+
+        @media (prefers-reduced-motion: reduce) {
+            transition: none;
+        }
+
+        > .__inner {
+            display: grid;
+            gap: 0.75rem;
+            padding-top: 0.75rem;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        &.--open {
+            grid-template-rows: 1fr;
+            opacity: 1;
+        }
+
+        .property-modal-link {
+            justify-self: end;
+        }
+    }
+
     .field-label {
         display: flex;
         align-items: center;
@@ -445,9 +476,15 @@ body {
         justify-content: space-between;
         align-items: baseline;
         gap: 0.5rem;
+        min-height: 1lh;
         font-size: var(--text-xs);
         font-variant-numeric: tabular-nums;
         color: var(--text-muted);
+
+        & > :last-child {
+            display: flex;
+            gap: 0.4rem;
+        }
     }
 }
 

@@ -180,6 +180,76 @@ function createLayerState(params) {
   });
 }
 
+const currentYear = new Date().getFullYear();
+const FILTER_PRESETS = [
+  { name: "This year", after: `${currentYear}-01-01` },
+  {
+    name: "Last year",
+    after: `${currentYear - 1}-01-01`,
+    before: `${currentYear}-01-01`,
+  },
+  {
+    name: "Cycling",
+    filter:
+      'activity_type like "%ride%" || activity_type like "%cycl%" || activity_type like "%biking%"',
+  },
+  { name: "Running", filter: 'activity_type like "%run%"' },
+  { name: "Hiking", filter: 'activity_type like "%hik%"' },
+  { name: "> 50 km", filter: "total_distance > 50" },
+  { name: "> 100 km", filter: "total_distance > 100" },
+  { name: "> 250 km", filter: "total_distance > 250" },
+  { name: "Moving time > 1 hr", filter: "moving_time > 3600" },
+  { name: "Moving time > 4 hr", filter: "moving_time > 14400" },
+  { name: "Moving time > 8 hr", filter: "moving_time > 28800" },
+  { name: "Moving time > 16 hr", filter: "moving_time > 57600" },
+  { name: "Elevation gain > 500 m", filter: "elevation_gain > 500" },
+  { name: "Elevation gain > 1000 m", filter: "elevation_gain > 1000" },
+  { name: "Elevation gain > 2500 m", filter: "elevation_gain > 2500" },
+  { name: "Elevation gain > 5000 m", filter: "elevation_gain > 5000" },
+];
+
+const FILTER_KEYS = ["after", "before", "filter"];
+const filterKey = (f) => JSON.stringify(FILTER_KEYS.map((k) => f[k] || null));
+const ALL_ACTIVITIES = filterKey({});
+
+function loadSavedFilters() {
+  try {
+    return JSON.parse(window.localStorage.getItem("saved-filters")) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+function storeSavedFilters(saved) {
+  window.localStorage.setItem("saved-filters", JSON.stringify(saved));
+  ui.savedFilters = saved;
+}
+
+function syncFilterSelect({ state, status }) {
+  const key = filterKey(state);
+  const preset = FILTER_PRESETS.find((f) => filterKey(f) === key);
+  const saved = !preset && ui.savedFilters.find((f) => filterKey(f) === key);
+  const isCustomized =
+    key === ALL_ACTIVITIES ? status.filterFieldsExpanded : !preset && !saved;
+
+  if (key === ALL_ACTIVITIES) {
+    status.editedFrom = null;
+  } else if (!isCustomized) {
+    status.editedFrom = { name: (preset ?? saved).name, saved: !!saved };
+  }
+  status.filterFieldsExpanded ||= isCustomized;
+  status.filterSelection = isCustomized ? "custom" : key;
+}
+
+function selectFilterOption(layer, value) {
+  layer.status.filterFieldsExpanded = value === "new";
+  const values = JSON.parse(value === "new" ? ALL_ACTIVITIES : value);
+  values.forEach((filterValue, index) => {
+    layer.state[FILTER_KEYS[index]] = filterValue;
+  });
+  syncFilterSelect(layer);
+}
+
 let nextLayerId = 0;
 
 function addLayer(params) {
@@ -197,6 +267,9 @@ function addLayer(params) {
       activityCount: null,
       warnings: null,
       visible: true,
+      filterFieldsExpanded: false,
+      filterSelection: ALL_ACTIVITIES,
+      editedFrom: null,
     }),
     editor,
   };
@@ -204,6 +277,7 @@ function addLayer(params) {
   ui.layers = [...ui.layers, layer];
 
   state
+    .listen(FILTER_KEYS, () => syncFilterSelect(layer))
     .listen(["$stops"], ({ $stops }) => editor.setValue($stops))
     .listen(["$tileUrl"], ({ $tileUrl }) => {
       if (!styleReady || !ui.layers.includes(layer)) return;
@@ -483,11 +557,143 @@ function layerPane(layer, options, ui) {
   return fieldset(
     { class: "layer-pane", hidden: () => ui.activeLayer !== layer },
     [
+      filterSelectRow(layer, ui),
+      filterFields(layer),
+      gradientRow(layer, options, ui),
+    ],
+  );
+}
+
+function filterSelectRow(layer, ui) {
+  const { id, state, status } = layer;
+
+  const saveFilter = () => {
+    const { editedFrom } = status;
+    const name = window
+      .prompt("Save filter as", editedFrom?.saved ? editedFrom.name : "")
+      ?.trim();
+    if (!name) return;
+    const filter = {
+      name,
+      ...Object.fromEntries(FILTER_KEYS.map((key) => [key, state[key]])),
+    };
+    storeSavedFilters([
+      ...ui.savedFilters.filter((f) => f.name !== name),
+      filter,
+    ]);
+  };
+
+  const deleteFilter = () => {
+    const { name } = status.editedFrom;
+    storeSavedFilters(ui.savedFilters.filter((f) => f.name !== name));
+    selectFilterOption(layer, ALL_ACTIVITIES);
+  };
+
+  const isCustom = () => status.filterSelection === "custom";
+  const isAllActivities = () => filterKey(state) === ALL_ACTIVITIES;
+
+  const filterOptions = () => {
+    const { filterSelection, editedFrom } = status;
+    const toOption = (filter) =>
+      option(
+        {
+          value: filterKey(filter),
+          selected: filterKey(filter) === filterSelection,
+        },
+        filter.name,
+      );
+
+    return [
+      option(
+        {
+          value: ALL_ACTIVITIES,
+          selected: filterSelection === ALL_ACTIVITIES,
+        },
+        "All activities",
+      ),
+      optgroup({ label: "Presets" }, FILTER_PRESETS.map(toOption)),
+      ui.savedFilters.length
+        ? optgroup({ label: "Saved" }, ui.savedFilters.map(toOption))
+        : null,
+      option({ value: "new" }, "New filter…"),
+      option(
+        {
+          value: "custom",
+          disabled: true,
+          hidden: true,
+          selected: filterSelection === "custom",
+        },
+        editedFrom ? `${editedFrom.name} (edited)` : "Custom",
+      ),
+    ];
+  };
+
+  return div({ class: "form-row" }, [
+    label({ for: `filter-select-${id}` }, "Activities"),
+    select(
+      {
+        id: `filter-select-${id}`,
+        onchange: (ev) => {
+          selectFilterOption(layer, ev.target.value);
+          ev.target.value = status.filterSelection;
+        },
+      },
+      filterOptions,
+    ),
+    div({ class: "activity-count-row" }, [
+      span(
+        {},
+        () => status.activityCount && `${status.activityCount} activities`,
+      ),
+      span({}, [
+        button(
+          {
+            type: "button",
+            class: "modal-link",
+            hidden: () => isCustom() || isAllActivities(),
+            onclick: () => {
+              status.filterFieldsExpanded = !status.filterFieldsExpanded;
+            },
+          },
+          () => (status.filterFieldsExpanded ? "Hide" : "Edit"),
+        ),
+        button(
+          {
+            type: "button",
+            class: "modal-link",
+            hidden: () => !isCustom() || isAllActivities(),
+            onclick: saveFilter,
+          },
+          "Save",
+        ),
+        button(
+          {
+            type: "button",
+            class: "modal-link",
+            hidden: () => isCustom() || !status.editedFrom?.saved,
+            onclick: deleteFilter,
+          },
+          "Delete",
+        ),
+      ]),
+    ]),
+  ]);
+}
+
+function filterFields(layer) {
+  const { status } = layer;
+
+  return div(
+    {
+      class: () =>
+        status.filterFieldsExpanded ? "filter-fields --open" : "filter-fields",
+      inert: () => !status.filterFieldsExpanded,
+    },
+    div({ class: "__inner" }, [
       dateRow(layer, "after", "Start Date"),
       dateRow(layer, "before", "End Date"),
       filterRow(layer),
-      gradientRow(layer, options, ui),
-    ],
+    ]),
   );
 }
 
@@ -498,36 +704,30 @@ function dateRow({ id, state }, key, text) {
       type: "date",
       name: key,
       id: `${key}-${id}`,
-      value: state[key],
+      value: () => state[key] ?? "",
       oninput: (ev) => (state[key] = ev.target.value),
     }),
   ]);
 }
 
-function filterRow({ id, state, status }) {
+function filterRow({ id, state }) {
   return div({ class: "form-row --top" }, [
     label({ for: `filter-${id}` }, "Filter"),
     textarea({
       name: "filter",
       id: `filter-${id}`,
       placeholder: "e.g. elevation_gain > 1000",
-      value: state.filter,
+      value: () => state.filter ?? "",
       oninput: debounce((ev) => (state.filter = ev.target.value)),
     }),
-    div({ class: "activity-count-row" }, [
-      span(
-        {},
-        () => status.activityCount && `${status.activityCount} activities`,
-      ),
-      button(
-        {
-          type: "button",
-          class: "modal-link",
-          onclick: () => createPropertyModal(ACTIVITY_PROPERTIES),
-        },
-        "Properties",
-      ),
-    ]),
+    button(
+      {
+        type: "button",
+        class: "modal-link property-modal-link",
+        onclick: () => createPropertyModal(ACTIVITY_PROPERTIES),
+      },
+      "Properties",
+    ),
   ]);
 }
 
@@ -676,6 +876,7 @@ const ui = livewire.state({
   basemapModified: false,
   layers: [],
   activeLayer: null,
+  savedFilters: loadSavedFilters(),
 });
 const resetCopied = debounce(() => (ui.copied = null), 1500);
 ui.listen(["copied"], ({ copied }) => copied && resetCopied());
@@ -727,6 +928,7 @@ ui.listen(["activeLayer"], () => inspector?.clear()).listen(["layers"], () => {
   exportButton?.setDisabled(ui.layers.length > 1);
   writeHash();
 });
+ui.listen(["savedFilters"], ({ layers }) => layers.forEach(syncFilterSelect));
 
 // On mobile, close settings panel on map click
 map.getContainer().addEventListener(

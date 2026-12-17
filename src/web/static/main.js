@@ -940,19 +940,15 @@ function createHelpModal() {
 function filterHelpContent() {
   return unsafeHTML`<div class="help-content">
     <p>
-      Choose which activities are included in the heatmap by providing a filter
-      expression.
+      Choose which activities are included in the heatmap by providing a filter.
+      Aside from the built in presets ("Last Year", "Running", etc.), there's a
+      simple expression language which can match against any metadata imported
+      or computed from your activity data.
     </p>
 
     <p>
       These could be used to generate different visualizations for cycling vs
       running, exclude commutes, filter by gear, elevation, etc.
-    </p>
-
-    <p>
-      Any metadata imported from your activity data can be used, as well as the
-      computed properties below, which are automatically added for each
-      activity.
     </p>
 
     <div class="__heading">Filter Syntax</div>
