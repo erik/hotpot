@@ -1113,8 +1113,8 @@ function gradientHelpContent() {
 function basemapHelpContent() {
   return unsafeHTML`<div class="help-content">
     <p>
-      In addition to the minimal built-in basemaps, custom raster tile layers
-      can be used as the background layer. First set the basemap to <code>Custom
+      In addition to the built-in basemaps, custom raster tile layers
+      can be used as the background layer. Set the basemap to <code>Custom
       Raster</code>, then paste in the tile URL, which will look something like
       <code>https://example.com/{z}/{x}/{y}.png</code>.
     </p>

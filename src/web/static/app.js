@@ -50,7 +50,11 @@ const BASEMAP_GROUPS = [
       ["dark", "Dark"],
       ["dark-matter-nolabels", "Dark (no labels)"],
       ["fiord", "Fiord"],
+      ["colorful-dark", "Colorful Dark"],
+      ["gray-dark", "Dark Gray"],
+      ["muted-dark", "Muted Dark"],
       ["none-black", "Solid Black"],
+      ["satellite", "Satellite"],
     ],
   },
   {
@@ -60,6 +64,9 @@ const BASEMAP_GROUPS = [
       ["positron", "Light"],
       ["positron-nolabels", "Light (no labels)"],
       ["bright", "Bright"],
+      ["colorful", "Colorful"],
+      ["gray", "Gray"],
+      ["muted", "Muted"],
       ["none-white", "Solid White"],
     ],
   },
@@ -119,8 +126,14 @@ function basemapStyle(basemap, rasterUrl) {
     case "dark-matter-nolabels":
     case "positron-nolabels":
       return `https://basemaps.cartocdn.com/gl/${basemap}-gl-style/style.json`;
-    default:
-      return "https://tiles.openfreemap.org/styles/dark";
+    case "colorful":
+    case "colorful-dark":
+    case "gray":
+    case "gray-dark":
+    case "muted":
+    case "muted-dark":
+    case "satellite":
+      return `https://tiles.versatiles.org/assets/styles/${basemap}/style.json`;
   }
 }
 
@@ -133,8 +146,7 @@ function basemapForTheme(currentBase, newTheme) {
   const idx = dark.includes(currentBase)
     ? dark.indexOf(currentBase)
     : light.indexOf(currentBase);
-  if (idx === -1) return currentBase;
-  return newTheme === "dark" ? dark[idx] : light[idx];
+  return (newTheme === "dark" ? dark : light)[idx] ?? currentBase;
 }
 
 const currentYear = new Date().getFullYear();
@@ -953,6 +965,7 @@ const map = new maplibregl.Map({
 });
 
 const hash = readUrlHash();
+if (!basemapStyle(hash.app.basemap)) delete hash.app.basemap;
 
 const app = livewire.state({
   resolution: "{ratio}",
