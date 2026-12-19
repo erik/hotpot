@@ -1033,7 +1033,7 @@ function filterHelpContent() {
         <div class="__desc">keys with spaces need quotes</div>
       </div>
       <div class="__example">
-        <code>activity_type in [ride, "gravel ride"]</code>
+        <code>activity_type in [ride, gravel_ride]</code>
         <div class="__desc">match one of multiple values</div>
       </div>
       <div class="__example">

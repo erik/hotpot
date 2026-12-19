@@ -345,6 +345,13 @@ fn parse_fit<R: Read>(reader: &mut R) -> Result<Option<RawActivity>> {
                             }
                         }
 
+                        "sport" => {
+                            properties.insert(
+                                "activity_type".to_owned(),
+                                serde_json::to_value(f.value())?,
+                            );
+                        }
+
                         "start_time" => {
                             let fitparser::Value::Timestamp(ts) = f.value() else {
                                 continue;
@@ -541,7 +548,10 @@ fn parse_tcx<R: Read>(reader: &mut BufReader<R>) -> Result<Option<RawActivity>> 
         return Ok(None);
     }
 
-    let mut properties = HashMap::new();
+    let mut properties = HashMap::from([(
+        "activity_type".to_owned(),
+        serde_json::Value::String(activity.sport.clone()),
+    )]);
     let stats = TrackStats::from_points(&track_points);
     stats.merge_into(&mut properties);
 
@@ -571,6 +581,32 @@ pub fn get_file_type(file_name: &str) -> Option<(MediaType, Compression)> {
     }
 }
 
+/// Map each source's spelling of an activity type onto Strava's names in
+/// snake_case, e.g. "VirtualRide", "Virtual Ride" and "virtual_ride".
+fn normalize_activity_type(raw: &str) -> String {
+    let key: String = raw
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+
+    match key.as_str() {
+        "ride" | "cycling" | "biking" | "roadbiking" => "ride",
+        "run" | "running" => "run",
+        "walk" | "walking" => "walk",
+        "hike" | "hiking" => "hike",
+        "swim" | "swimming" | "lapswimming" | "openwaterswimming" => "swim",
+        "virtualride" => "virtual_ride",
+        "ebikeride" => "e_bike_ride",
+        "gravelride" | "gravelcycling" => "gravel_ride",
+        "mountainbikeride" | "mountainbiking" => "mountain_bike_ride",
+        "trailrun" | "trailrunning" => "trail_run",
+        "canoe" | "canoeing" => "canoeing",
+        _ => &key,
+    }
+    .to_owned()
+}
+
 pub fn upsert(
     conn: &mut rusqlite::Connection,
     name: &str,
@@ -578,6 +614,13 @@ pub fn upsert(
     config: &db::Config,
 ) -> Result<i64> {
     let tx = conn.transaction()?;
+
+    if let Some(serde_json::Value::String(ty)) = activity.properties.get_mut("activity_type") {
+        let raw = std::mem::replace(ty, normalize_activity_type(ty));
+        activity
+            .properties
+            .insert("activity_type_raw".to_owned(), raw.into());
+    }
 
     // Round floats in a JSON value to reduce storage precision noise
     for val in activity.properties.values_mut() {
@@ -870,6 +913,24 @@ pub fn import_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_normalize_activity_type() {
+        for (raw, expected) in [
+            ("Ride", "ride"),
+            ("cycling", "ride"),
+            ("Biking", "ride"),
+            ("VirtualRide", "virtual_ride"),
+            ("Virtual Ride", "virtual_ride"),
+            ("ebikeride", "e_bike_ride"),
+            ("gravel_cycling", "gravel_ride"),
+            ("Canoe", "canoeing"),
+            ("Kayaking", "kayaking"),
+            ("17", "17"),
+        ] {
+            assert_eq!(normalize_activity_type(raw), expected, "{raw}");
+        }
+    }
 
     #[test]
     fn test_get_file_type_ignores_case() {

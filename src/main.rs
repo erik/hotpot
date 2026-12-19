@@ -67,7 +67,7 @@ struct ActivitiesCmdArgs {
     /// Filter activities by arbitrary metadata properties
     ///
     /// Examples:
-    ///   activity_type in [ride, "gravel ride"]
+    ///   activity_type in [ride, gravel_ride]
     ///   elevation_gain > 1000 || total_distance > 200
     ///   moving_time > 14400 && has? heart_rate
     #[arg(short = 'f', long = "filter", verbatim_doc_comment)]
@@ -117,7 +117,7 @@ struct TileCmdArgs {
     /// Filter activities by arbitrary metadata properties
     ///
     /// Examples:
-    ///   activity_type in [ride, "gravel ride"]
+    ///   activity_type in [ride, gravel_ride]
     ///   elevation_gain > 1000 || total_distance > 200
     ///   moving_time > 14400 && has? heart_rate
     #[arg(short, long, verbatim_doc_comment)]
@@ -169,7 +169,7 @@ struct RenderCmdArgs {
     /// Filter activities by arbitrary metadata properties
     ///
     /// Examples:
-    ///   activity_type in [ride, "gravel ride"]
+    ///   activity_type in [ride, gravel_ride]
     ///   elevation_gain > 1000 || total_distance > 200
     ///   moving_time > 14400 && has? heart_rate
     #[arg(short = 'f', long = "filter", verbatim_doc_comment)]
