@@ -47,7 +47,10 @@ sqlite-wasm-rs = { version = "0.6.3", features = ["wasm-bindgen"] }
 sqlite-wasm-vfs = { version = "0.3", features = ["sahpool"] }
 serde_urlencoded = "0.7"
 
-[dev-dependencies]
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tower = { version = "0.5.3", features = ["util"] }
 assert_cmd = "2.1.1"
 criterion = "0.8"
