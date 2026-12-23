@@ -43,11 +43,11 @@ jobs:
       - if: github.event_name == 'push'
         run: |
           cargo rustc --lib --release --target wasm32-unknown-unknown --crate-type cdylib
-          wasm-bindgen --target web --no-typescript --out-dir src/web/wasm/pkg target/wasm32-unknown-unknown/release/hotpot.wasm
+          wasm-bindgen --target web --no-typescript --out-dir frontend/wasm/pkg target/wasm32-unknown-unknown/release/hotpot.wasm
       - if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@v3.0.1
         with:
-          path: src/web/wasm
+          path: frontend
 
   deploy:
     if: github.event_name == 'push'

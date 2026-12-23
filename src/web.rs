@@ -50,7 +50,7 @@ pub struct RouteConfig {
 }
 
 #[derive(Embed)]
-#[folder = "src/web/"]
+#[folder = "frontend/"]
 struct StaticAsset;
 
 #[derive(Clone)]
@@ -193,7 +193,7 @@ pub fn run_blocking(addr: SocketAddr, db: Database, config: Config) -> Result<()
 }
 
 async fn index(State(AppState { config, db, .. }): State<AppState>) -> impl IntoResponse {
-    let index_file = StaticAsset::get("index.html").expect("missing file");
+    let index_file = StaticAsset::get("server.html").expect("missing file");
     let html = std::str::from_utf8(&index_file.data).expect("valid utf8");
     let properties = db
         .count_properties()

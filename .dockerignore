@@ -1,5 +1,6 @@
 # flyctl launch added from .gitignore
 **/target
+frontend/wasm/pkg
 **/.idea
 **/.venv
 **.sqlite3

@@ -5,4 +5,4 @@ target/
 *.db-wal
 .idea/
 .venv/
-src/web/wasm/pkg/
+frontend/wasm/pkg/

@@ -15,6 +15,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY build.rs ./
 COPY benches ./benches
 COPY src ./src
+COPY frontend ./frontend
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
