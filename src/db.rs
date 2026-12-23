@@ -4,8 +4,6 @@ use std::path::Path;
 use anyhow::Result;
 use geo::LineString;
 use geo_types::Coord;
-#[cfg(not(target_arch = "wasm32"))]
-use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::{ToSql, params};
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration, OffsetDateTime};
@@ -62,17 +60,20 @@ const MIGRATIONS: [&str; 3] = [
     "DROP INDEX IF EXISTS activity_tiles_zxy;",
 ];
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct Database {
-    #[cfg(not(target_arch = "wasm32"))]
-    pool: r2d2::Pool<SqliteConnectionManager>,
-    #[cfg(target_arch = "wasm32")]
+    pool: r2d2::Pool<r2d2_sqlite::SqliteConnectionManager>,
+}
+
+#[cfg(target_arch = "wasm32")]
+pub struct Database {
     conn: std::sync::Mutex<rusqlite::Connection>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Database {
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn new(path: &Path) -> Result<Self> {
-        let manager = SqliteConnectionManager::file(path).with_init(|conn| {
+        let manager = r2d2_sqlite::SqliteConnectionManager::file(path).with_init(|conn| {
             conn.pragma_update(None, "synchronous", "OFF")?;
             Ok(())
         });
@@ -80,14 +81,12 @@ impl Database {
         Self::from_connection(manager)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn memory() -> Result<Self> {
-        let manager = SqliteConnectionManager::memory();
+        let manager = r2d2_sqlite::SqliteConnectionManager::memory();
         Self::from_connection(manager)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    fn from_connection(manager: SqliteConnectionManager) -> Result<Self> {
+    fn from_connection(manager: r2d2_sqlite::SqliteConnectionManager) -> Result<Self> {
         // Recent(ish) sqlite features we rely on:
         //   - JSON extraction with `->>` (3.38.0 released 2022)
         //   - JSONB support (3.45.0 released 2024)
@@ -115,7 +114,6 @@ impl Database {
     }
 
     /// Open an existing database, fail if it doesn't exist
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn open(path: &Path) -> Result<Self> {
         if !path.exists() {
             anyhow::bail!("database does not exist: {}", path.display());
@@ -124,6 +122,32 @@ impl Database {
         Self::new(path)
     }
 
+    pub fn connection(
+        &self,
+    ) -> Result<r2d2::PooledConnection<r2d2_sqlite::SqliteConnectionManager>> {
+        let conn = self.pool.get()?;
+        Ok(conn)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Database {
+    pub fn new(path: &Path) -> Result<Self> {
+        let mut conn = rusqlite::Connection::open(path)?;
+        conn.pragma_update(None, "synchronous", "OFF")?;
+        apply_schema(&mut conn)?;
+        Config::load_from(&mut conn)?.save(&mut conn)?;
+        Ok(Database { conn: conn.into() })
+    }
+
+    pub fn connection(&self) -> Result<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+        self.conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("db mutex poisoned"))
+    }
+}
+
+impl Database {
     pub fn reset_activities(&self) -> Result<()> {
         let conn = self.connection()?;
         conn.execute_batch("DELETE FROM activities; DELETE FROM activity_tiles; VACUUM;")?;
@@ -140,28 +164,6 @@ impl Database {
     pub fn save_config(&self, config: &Config) -> Result<()> {
         let mut conn = self.connection()?;
         config.save(&mut conn)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn connection(&self) -> Result<r2d2::PooledConnection<SqliteConnectionManager>> {
-        let conn = self.pool.get()?;
-        Ok(conn)
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub fn new(path: &Path) -> Result<Self> {
-        let mut conn = rusqlite::Connection::open(path)?;
-        conn.pragma_update(None, "synchronous", "OFF")?;
-        apply_schema(&mut conn)?;
-        Config::load_from(&mut conn)?.save(&mut conn)?;
-        Ok(Database { conn: conn.into() })
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub fn connection(&self) -> Result<std::sync::MutexGuard<'_, rusqlite::Connection>> {
-        self.conn
-            .lock()
-            .map_err(|_| anyhow::anyhow!("db mutex poisoned"))
     }
 }
 
