@@ -1,11 +1,17 @@
 pub mod activity;
 pub mod date;
 pub mod db;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod external;
 pub mod filter;
 pub mod inspect;
+pub mod params;
 pub mod raster;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod strava;
 pub mod tile;
 pub mod track_stats;
+#[cfg(target_arch = "wasm32")]
+pub mod wasm;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod web;

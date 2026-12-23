@@ -4,6 +4,7 @@ use std::path::Path;
 use anyhow::Result;
 use geo::LineString;
 use geo_types::Coord;
+#[cfg(not(target_arch = "wasm32"))]
 use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::{ToSql, params};
 use serde::{Deserialize, Serialize};
@@ -62,10 +63,14 @@ const MIGRATIONS: [&str; 3] = [
 ];
 
 pub struct Database {
+    #[cfg(not(target_arch = "wasm32"))]
     pool: r2d2::Pool<SqliteConnectionManager>,
+    #[cfg(target_arch = "wasm32")]
+    conn: std::sync::Mutex<rusqlite::Connection>,
 }
 
 impl Database {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn new(path: &Path) -> Result<Self> {
         let manager = SqliteConnectionManager::file(path).with_init(|conn| {
             conn.pragma_update(None, "synchronous", "OFF")?;
@@ -75,11 +80,13 @@ impl Database {
         Self::from_connection(manager)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn memory() -> Result<Self> {
         let manager = SqliteConnectionManager::memory();
         Self::from_connection(manager)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn from_connection(manager: SqliteConnectionManager) -> Result<Self> {
         // Recent(ish) sqlite features we rely on:
         //   - JSON extraction with `->>` (3.38.0 released 2022)
@@ -108,6 +115,7 @@ impl Database {
     }
 
     /// Open an existing database, fail if it doesn't exist
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn open(path: &Path) -> Result<Self> {
         if !path.exists() {
             anyhow::bail!("database does not exist: {}", path.display());
@@ -134,9 +142,26 @@ impl Database {
         config.save(&mut conn)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn connection(&self) -> Result<r2d2::PooledConnection<SqliteConnectionManager>> {
         let conn = self.pool.get()?;
         Ok(conn)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn new(path: &Path) -> Result<Self> {
+        let mut conn = rusqlite::Connection::open(path)?;
+        conn.pragma_update(None, "synchronous", "OFF")?;
+        apply_schema(&mut conn)?;
+        Config::load_from(&mut conn)?.save(&mut conn)?;
+        Ok(Database { conn: conn.into() })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn connection(&self) -> Result<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+        self.conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("db mutex poisoned"))
     }
 }
 

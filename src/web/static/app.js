@@ -218,7 +218,7 @@ const gradientsByName = Object.fromEntries(
 );
 
 const tileUrl = ({ state }) =>
-  `/tile/{z}/{x}/{y}${app.resolution}?${state.$queryString}`;
+  `${backend.tileUrl}/{z}/{x}/{y}${app.resolution}?${state.$queryString}`;
 const setTiles = (layer) => map.getSource(layer.id)?.setTiles([tileUrl(layer)]);
 
 let nextLayerId = 0;
@@ -262,7 +262,7 @@ function createLayer({ color, gradient, ...params }) {
       map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
     })
     .listen(["$queryString"], async ({ $queryString }) => {
-      const [ok, text] = await fetch(`/api/activity-count?${$queryString}`)
+      const [ok, text] = await backend.activityCount($queryString)
         .then(async (res) => [res.ok, await res.text()])
         .catch((err) => [false, err.toString()]);
 

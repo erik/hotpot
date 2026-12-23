@@ -156,6 +156,14 @@ pub static PRESETS: [&GradientPreset; 10] = [
     &ORANGE, &PINKISH, &BLUE_RED, &RED, &GLACIER, &EMBER, &INK, &BERRY, &RUST, &GRAPHITE,
 ];
 
+pub fn presets_json() -> String {
+    let presets: Vec<_> = PRESETS
+        .iter()
+        .map(|p| serde_json::json!({ "name": p.name, "theme": p.theme, "stops": p.stops_string() }))
+        .collect();
+    serde_json::to_string(&presets).expect("serializable")
+}
+
 pub fn preset(name: &str) -> Option<&'static GradientPreset> {
     PRESETS.iter().copied().find(|p| p.name == name)
 }
