@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use crate::activity;
 use crate::activity::RawActivity;
 use crate::db::Database;
-use crate::external::unwrap_response;
+use crate::sources::unwrap_response;
 use crate::track_stats::METERS_PER_SEC_TO_KMH;
 use crate::web::AppState;
 

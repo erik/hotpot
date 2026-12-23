@@ -15,13 +15,12 @@ use clap::{Args, Parser, Subcommand};
 use indicatif::{ProgressBar, ProgressStyle};
 use time::Date;
 
-use hotpot::activity::PropertySource;
-
 use hotpot::db::{ActivityFilter, Database};
-use hotpot::external::garmin::{GarminAuth, GarminClient};
-use hotpot::external::intervals_icu::{IntervalsIcuAuth, IntervalsIcuClient};
 use hotpot::filter::PropertyFilter;
 use hotpot::raster::{LinearGradient, PINKISH};
+use hotpot::sources::directory::{self, PropertySource};
+use hotpot::sources::garmin::{GarminAuth, GarminClient};
+use hotpot::sources::intervals_icu::{IntervalsIcuAuth, IntervalsIcuClient};
 use hotpot::tile::WebMercatorViewport;
 use hotpot::tile::{LngLat, Tile};
 
@@ -469,7 +468,7 @@ fn command_import_activities(global: GlobalOpts, args: ImportCmdArgs) -> Result<
     };
     bar.enable_steady_tick(Duration::from_millis(100));
 
-    activity::import_path(&path, &db, &config, &prop_source, &bar)
+    directory::import_path(&path, &db, &config, &prop_source, &bar)
 }
 
 fn command_render_tile(global: GlobalOpts, args: TileCmdArgs) -> Result<()> {

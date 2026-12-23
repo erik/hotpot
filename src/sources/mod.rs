@@ -1,5 +1,7 @@
+pub mod directory;
 pub mod garmin;
 pub mod intervals_icu;
+pub mod strava;
 
 use anyhow::{Result, anyhow};
 use reqwest::Response;

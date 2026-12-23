@@ -24,11 +24,10 @@ use tower_http::trace::{DefaultOnFailure, TraceLayer};
 use tracing::Level;
 
 use crate::db::{ActivityFilter, Config as DbConfig, Database};
-use crate::external::garmin::{GarminAuth, GarminClient};
-use crate::external::intervals_icu::{IntervalsIcuAuth, IntervalsIcuClient};
 use crate::params::{FilterParams, InspectParams, RenderParams, StyleParams, TileYParam};
-use crate::strava;
-use crate::strava::StravaAuth;
+use crate::sources::garmin::{GarminAuth, GarminClient};
+use crate::sources::intervals_icu::{IntervalsIcuAuth, IntervalsIcuClient};
+use crate::sources::strava::{self, StravaAuth};
 use crate::tile::Tile;
 use crate::{activity, inspect, raster};
 
