@@ -230,7 +230,7 @@ function createUploadModal() {
 
     onComplete() {
       state.uploading = false;
-      app.layers.forEach(setTiles);
+      app.layers.forEach(refreshLayer);
     },
   });
 

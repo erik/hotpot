@@ -221,6 +221,20 @@ const tileUrl = ({ state }) =>
   `${backend.tileUrl}/{z}/{x}/{y}${app.resolution}?${state.$queryString}`;
 const setTiles = (layer) => map.getSource(layer.id)?.setTiles([tileUrl(layer)]);
 
+async function refreshLayer(layer) {
+  setTiles(layer);
+
+  const { state } = layer;
+  const { $queryString } = state;
+  const [ok, text] = await backend.activityCount($queryString)
+    .then(async (res) => [res.ok, await res.text()])
+    .catch((err) => [false, err.toString()]);
+
+  if ($queryString !== state.$queryString) return;
+  if (ok) state.activityCount = text;
+  state.warnings = ok ? null : text;
+}
+
 let nextLayerId = 0;
 
 function createLayer({ color, gradient, ...params }) {
@@ -256,19 +270,10 @@ function createLayer({ color, gradient, ...params }) {
   state
     .listen(FILTER_KEYS, () => syncFilterSelection(state))
     .listen(["$stops"], ({ $stops }) => editor.setValue($stops))
-    .listen(["$queryString"], () => setTiles(layer))
+    .listen(["$queryString"], () => refreshLayer(layer))
     .listen(["visible"], ({ visible }) => {
       if (!map.getLayer(id)) return;
       map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
-    })
-    .listen(["$queryString"], async ({ $queryString }) => {
-      const [ok, text] = await backend.activityCount($queryString)
-        .then(async (res) => [res.ok, await res.text()])
-        .catch((err) => [false, err.toString()]);
-
-      if ($queryString !== state.$queryString) return;
-      if (ok) state.activityCount = text;
-      state.warnings = ok ? null : text;
     })
     .listen(LAYER_KEYS, writeUrlHash);
 
